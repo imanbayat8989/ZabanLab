@@ -20,6 +20,13 @@ public sealed class ResearchProjectRepository : IResearchProjectRepository
     public Task<ResearchProject?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         _dbContext.ResearchProjects.FirstOrDefaultAsync(project => project.Id == id, cancellationToken);
 
+    public Task<ResearchProject?> GetByIdIncludingDeletedAsync(
+        Guid id,
+        CancellationToken cancellationToken = default) =>
+        _dbContext.ResearchProjects
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(project => project.Id == id, cancellationToken);
+
     public Task<bool> NameExistsForOwnerAsync(
         string name,
         Guid ownerId,
@@ -95,7 +102,13 @@ public sealed class ResearchProjectRepository : IResearchProjectRepository
 
     public async Task DeleteAsync(ResearchProject project, CancellationToken cancellationToken = default)
     {
-        _dbContext.ResearchProjects.Remove(project);
+        // Phase 3 uses soft delete. This method stays for compatibility and writes the soft delete.
+        if (!project.IsDeleted)
+        {
+            project.MarkDeleted(DateTimeOffset.UtcNow, null);
+        }
+
+        _dbContext.ResearchProjects.Update(project);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 }

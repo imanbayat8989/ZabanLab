@@ -9,6 +9,13 @@ public interface IResearchProjectRepository
 {
     Task<ResearchProject?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Reads a project even when it is soft deleted. Used only by administrator audit paths.
+    /// </summary>
+    Task<ResearchProject?> GetByIdIncludingDeletedAsync(
+        Guid id,
+        CancellationToken cancellationToken = default);
+
     Task<bool> NameExistsForOwnerAsync(
         string name,
         Guid ownerId,

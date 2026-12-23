@@ -273,6 +273,11 @@ internal sealed class InMemoryResearchProjectRepository : IResearchProjectReposi
     public IReadOnlyList<ResearchProject> Projects => _projects;
 
     public Task<ResearchProject?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_projects.FirstOrDefault(project => project.Id == id && !project.IsDeleted));
+
+    public Task<ResearchProject?> GetByIdIncludingDeletedAsync(
+        Guid id,
+        CancellationToken cancellationToken = default) =>
         Task.FromResult(_projects.FirstOrDefault(project => project.Id == id));
 
     public Task<bool> NameExistsForOwnerAsync(
