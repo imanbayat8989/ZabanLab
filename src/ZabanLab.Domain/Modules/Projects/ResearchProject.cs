@@ -27,7 +27,7 @@ public sealed class ResearchProject : AuditableEntity
     }
 
     /// <summary>
-    /// The project title. It is unique per owner.
+    /// The project title. It is unique per owner among projects that are not deleted.
     /// </summary>
     public string Name { get; private set; } = string.Empty;
 
@@ -40,6 +40,17 @@ public sealed class ResearchProject : AuditableEntity
     public Guid OwnerId { get; private set; }
 
     public ProjectStatus Status { get; private set; }
+
+    /// <summary>
+    /// The highest review round number issued for this project. It starts at 0.
+    /// </summary>
+    public int ReviewRound { get; private set; }
+
+    public bool IsDeleted { get; private set; }
+
+    public DateTimeOffset? DeletedAtUtc { get; private set; }
+
+    public Guid? DeletedByUserId { get; private set; }
 
     public static ResearchProject Create(
         string name,
@@ -65,13 +76,14 @@ public sealed class ResearchProject : AuditableEntity
 
     public void Rename(string name)
     {
-        EnsureNotArchived("renamed");
+        EnsureContentEditable("renamed");
 
         Name = NormalizeName(name);
     }
 
     /// <summary>
     /// Replaces the editable content of the project in one step.
+    /// Content is read-only while the project is under review, approved or archived.
     /// </summary>
     public void UpdateDetails(
         string name,
@@ -79,7 +91,7 @@ public sealed class ResearchProject : AuditableEntity
         string? objectives,
         string? methodology)
     {
-        EnsureNotArchived("changed");
+        EnsureContentEditable("changed");
 
         Name = NormalizeName(name);
         Description = NormalizeOptional(description, DescriptionMaxLength, "description");
@@ -92,8 +104,8 @@ public sealed class ResearchProject : AuditableEntity
     public void Archive() => ChangeStatus(ProjectStatus.Archived);
 
     /// <summary>
-    /// Moves the project to a new status. Archived is terminal: an archived project cannot
-    /// go back to Draft or Active.
+    /// Direct status changes support only Draft, Active and Archived. Review states are
+    /// reached through the review workflow so no caller can bypass it.
     /// </summary>
     public void ChangeStatus(ProjectStatus status)
     {
@@ -101,6 +113,8 @@ public sealed class ResearchProject : AuditableEntity
         {
             throw new DomainValidationException("Unknown project status.");
         }
+
+        EnsureNotDeleted("changed");
 
         if (Status == status)
         {
@@ -112,14 +126,121 @@ public sealed class ResearchProject : AuditableEntity
             throw new DomainException("An archived project cannot change status.");
         }
 
+        if (status is ProjectStatus.UnderReview or ProjectStatus.ChangesRequested or ProjectStatus.Approved)
+        {
+            throw new DomainException("Review statuses are changed only by the review workflow.");
+        }
+
+        if (Status is ProjectStatus.UnderReview or ProjectStatus.Approved)
+        {
+            throw new DomainException("A project under review or approved cannot change status directly.");
+        }
+
+        if (status == ProjectStatus.Draft)
+        {
+            throw new DomainException("A project cannot move back to Draft.");
+        }
+
+        if (Status == ProjectStatus.ChangesRequested && status != ProjectStatus.Archived)
+        {
+            throw new DomainException(
+                "A project with requested changes can only be submitted for review again or archived.");
+        }
+
         Status = status;
     }
 
-    private void EnsureNotArchived(string action)
+    /// <summary>
+    /// Starts a new review round and moves the project to UnderReview.
+    /// </summary>
+    /// <returns>The new round number.</returns>
+    public int SubmitForReview()
     {
+        EnsureNotDeleted("submitted for review");
+
+        if (Status is not (ProjectStatus.Active or ProjectStatus.ChangesRequested))
+        {
+            throw new DomainException(
+                "Only an active project or a project with requested changes can be submitted for review.");
+        }
+
+        ReviewRound++;
+        Status = ProjectStatus.UnderReview;
+
+        return ReviewRound;
+    }
+
+    public void WithdrawFromReview()
+    {
+        EnsureNotDeleted("withdrawn from review");
+
+        if (Status != ProjectStatus.UnderReview)
+        {
+            throw new DomainException("Only a project under review can withdraw its review.");
+        }
+
+        Status = ProjectStatus.Active;
+    }
+
+    public void ApproveReview()
+    {
+        EnsureNotDeleted("approved");
+
+        if (Status != ProjectStatus.UnderReview)
+        {
+            throw new DomainException("Only a project under review can be approved.");
+        }
+
+        Status = ProjectStatus.Approved;
+    }
+
+    public void RequestChanges()
+    {
+        EnsureNotDeleted("changed");
+
+        if (Status != ProjectStatus.UnderReview)
+        {
+            throw new DomainException("Only a project under review can receive a change request.");
+        }
+
+        Status = ProjectStatus.ChangesRequested;
+    }
+
+    /// <summary>
+    /// Soft delete. The row stays in the database so members, reviews and activity remain.
+    /// </summary>
+    public void MarkDeleted(DateTimeOffset atUtc, Guid? byUserId)
+    {
+        if (IsDeleted)
+        {
+            throw new DomainException("The project is already deleted.");
+        }
+
+        IsDeleted = true;
+        DeletedAtUtc = atUtc;
+        DeletedByUserId = byUserId == Guid.Empty ? null : byUserId;
+    }
+
+    private void EnsureContentEditable(string action)
+    {
+        EnsureNotDeleted(action);
+
+        if (Status is ProjectStatus.UnderReview or ProjectStatus.Approved)
+        {
+            throw new DomainException($"A project with status {Status} cannot be {action}.");
+        }
+
         if (Status == ProjectStatus.Archived)
         {
             throw new DomainException($"An archived project cannot be {action}.");
+        }
+    }
+
+    private void EnsureNotDeleted(string action)
+    {
+        if (IsDeleted)
+        {
+            throw new DomainException($"A deleted project cannot be {action}.");
         }
     }
 
