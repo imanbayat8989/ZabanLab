@@ -127,6 +127,24 @@ internal static class ApiTestClient
         }
     }
 
+    public static async Task SetActiveAsync(this PostgresApiFactory factory, string email, bool isActive)
+    {
+        using var scope = factory.Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+
+        var user = await userManager.FindByEmailAsync(email)
+            ?? throw new InvalidOperationException($"Account {email} does not exist.");
+
+        user.IsActive = isActive;
+        var result = await userManager.UpdateAsync(user);
+
+        if (!result.Succeeded)
+        {
+            throw new InvalidOperationException(
+                string.Join("; ", result.Errors.Select(error => error.Description)));
+        }
+    }
+
     public static async Task<JsonElement> ReadJsonAsync(this HttpResponseMessage response) =>
         await response.Content.ReadFromJsonAsync<JsonElement>();
 }
