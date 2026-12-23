@@ -240,8 +240,10 @@ Checked on 2026-12-23 with SDK 10.0.405 and PostgreSQL 19.0:
   The integration tests use a real PostgreSQL database (`zabanlab_tests`).
 - Migration `20261223171333_AddProjectCollaboration` applied to `zabanlab_tests` and
   `zabanlab_dev`. `dotnet ef migrations has-pending-model-changes` reports no pending changes.
-- Development API on `http://127.0.0.1:5080`: `/api/v1/health` returned 200, `/swagger`
-  redirected with 301, and `/swagger/v1/swagger.json` plus `/openapi/v1.json` contain the
-  Phase 3 member, review, activity and deleted-project paths.
+- Development API on `http://127.0.0.1:5080`: `/api/v1/health` returned 200 (`Healthy`),
+  and `/api/v1/health/ready` returned 200 (`Healthy`, database check
+  `PostgreSQL accepts connections.`). `/swagger` redirected with 301, and
+  `/swagger/v1/swagger.json` plus `/openapi/v1.json` contain the Phase 3 member, review,
+  activity and deleted-project paths.
 
 Not verified: `docker compose`, Redis, and a real AI service (none is implemented yet).
