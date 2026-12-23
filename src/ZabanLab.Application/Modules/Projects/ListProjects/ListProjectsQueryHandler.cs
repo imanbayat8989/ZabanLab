@@ -35,7 +35,8 @@ public sealed class ListProjectsQueryHandler : IRequestHandler<ListProjectsQuery
             ParseStatus(request.Status),
             string.IsNullOrWhiteSpace(request.Search) ? null : request.Search.Trim(),
             request.SortBy,
-            string.Equals(request.SortDirection, "desc", StringComparison.OrdinalIgnoreCase));
+            string.Equals(request.SortDirection, "desc", StringComparison.OrdinalIgnoreCase),
+            seesEveryProject ? null : userId);
 
         var (items, totalCount) = await _projects.ListAsync(filter, cancellationToken);
 

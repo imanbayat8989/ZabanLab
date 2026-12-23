@@ -44,6 +44,12 @@ public sealed class ZabanLabDbContext : IdentityDbContext<ApplicationUser, Appli
 
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
+    public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
+
+    public DbSet<ProjectReview> ProjectReviews => Set<ProjectReview>();
+
+    public DbSet<ProjectActivity> ProjectActivities => Set<ProjectActivity>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);

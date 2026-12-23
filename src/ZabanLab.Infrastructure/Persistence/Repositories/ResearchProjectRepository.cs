@@ -51,7 +51,19 @@ public sealed class ResearchProjectRepository : IResearchProjectRepository
 
         if (filter.OwnerId is { } ownerId)
         {
-            query = query.Where(project => project.OwnerId == ownerId);
+            var memberUserId = filter.MemberUserId;
+
+            query = query.Where(project =>
+                project.OwnerId == ownerId ||
+                (memberUserId != null &&
+                 _dbContext.ProjectMembers.Any(member =>
+                     member.ProjectId == project.Id && member.UserId == memberUserId)));
+        }
+        else if (filter.MemberUserId is { } memberOnlyUserId)
+        {
+            query = query.Where(project =>
+                _dbContext.ProjectMembers.Any(member =>
+                    member.ProjectId == project.Id && member.UserId == memberOnlyUserId));
         }
 
         if (filter.Status is { } status)
@@ -83,6 +95,28 @@ public sealed class ResearchProjectRepository : IResearchProjectRepository
         var items = await query
             .Skip(filter.Skip)
             .Take(filter.PageSize)
+            .ToListAsync(cancellationToken);
+
+        return (items, totalCount);
+    }
+
+    public async Task<(IReadOnlyList<ResearchProject> Items, int TotalCount)> ListDeletedAsync(
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _dbContext.ResearchProjects
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(project => project.IsDeleted);
+
+        var totalCount = await query.CountAsync(cancellationToken);
+
+        var items = await query
+            .OrderByDescending(project => project.DeletedAtUtc)
+            .ThenByDescending(project => project.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync(cancellationToken);
 
         return (items, totalCount);

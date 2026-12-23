@@ -29,7 +29,8 @@ public sealed class UpdateProjectCommandValidator : AbstractValidator<UpdateProj
 
         RuleFor(command => command.Status)
             .Must(status => string.IsNullOrWhiteSpace(status) ||
-                            (Enum.TryParse<ProjectStatus>(status, true, out var parsed) && Enum.IsDefined(parsed)))
-            .WithMessage($"The status must be one of: {string.Join(", ", Enum.GetNames<ProjectStatus>())}.");
+                            (Enum.TryParse<ProjectStatus>(status, true, out var parsed) &&
+                             parsed is ProjectStatus.Draft or ProjectStatus.Active or ProjectStatus.Archived))
+            .WithMessage("The status must be one of: Draft, Active, Archived.");
     }
 }

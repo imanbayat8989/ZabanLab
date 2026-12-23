@@ -286,6 +286,7 @@ internal sealed class InMemoryResearchProjectRepository : IResearchProjectReposi
         Guid? excludeProjectId = null,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(_projects.Any(project =>
+            !project.IsDeleted &&
             project.OwnerId == ownerId &&
             project.Id != excludeProjectId &&
             string.Equals(project.Name, name.Trim(), StringComparison.OrdinalIgnoreCase)));
@@ -295,10 +296,26 @@ internal sealed class InMemoryResearchProjectRepository : IResearchProjectReposi
         CancellationToken cancellationToken = default)
     {
         var items = _projects
+            .Where(project => !project.IsDeleted)
             .Where(project => filter.OwnerId is null || project.OwnerId == filter.OwnerId)
             .Where(project => filter.Status is null || project.Status == filter.Status)
             .Where(project => string.IsNullOrWhiteSpace(filter.Search) ||
                               project.Name.Contains(filter.Search, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+        return Task.FromResult(((IReadOnlyList<ResearchProject>)items, items.Length));
+    }
+
+    public Task<(IReadOnlyList<ResearchProject> Items, int TotalCount)> ListDeletedAsync(
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var items = _projects
+            .Where(project => project.IsDeleted)
+            .OrderByDescending(project => project.DeletedAtUtc)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .ToArray();
 
         return Task.FromResult(((IReadOnlyList<ResearchProject>)items, items.Length));

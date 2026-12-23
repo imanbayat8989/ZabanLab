@@ -26,6 +26,14 @@ public interface IResearchProjectRepository
         ProjectListFilter filter,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Lists soft-deleted projects for administrator audit.
+    /// </summary>
+    Task<(IReadOnlyList<ResearchProject> Items, int TotalCount)> ListDeletedAsync(
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
     Task AddAsync(ResearchProject project, CancellationToken cancellationToken = default);
 
     Task UpdateAsync(ResearchProject project, CancellationToken cancellationToken = default);

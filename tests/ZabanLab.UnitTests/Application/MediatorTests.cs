@@ -58,6 +58,10 @@ public sealed class MediatorTests
 
         services.AddScoped<ICurrentUser>(_ => new TestDoubles.FakeCurrentUser());
         services.AddScoped<IResearchProjectRepository, TestDoubles.InMemoryResearchProjectRepository>();
+        services.AddScoped<IProjectMemberRepository, TestDoubles.InMemoryProjectMemberRepository>();
+        services.AddScoped<IProjectReviewRepository, TestDoubles.InMemoryProjectReviewRepository>();
+        services.AddScoped<IProjectActivityRepository, TestDoubles.InMemoryProjectActivityRepository>();
+        services.AddScoped<IProjectWorkflowExecutor, TestDoubles.InMemoryProjectWorkflowExecutor>();
         services.AddSingleton<IDateTimeProvider>(TestDoubles.FixedClock.Default);
         services.AddSingleton<ISystemInfoProvider>(new FakeSystemInfoProvider());
 

@@ -13,6 +13,10 @@ namespace ZabanLab.UnitTests.Application;
 public sealed class ProjectCommandHandlerTests
 {
     private readonly InMemoryResearchProjectRepository _projects = new();
+    private readonly InMemoryProjectMemberRepository _members = new();
+    private readonly InMemoryProjectActivityRepository _activities = new();
+    private readonly InMemoryProjectWorkflowExecutor _workflow = new();
+    private readonly FixedClock _clock = FixedClock.Default;
     private readonly Guid _ownerId = Guid.CreateVersion7();
     private readonly Guid _otherResearcherId = Guid.CreateVersion7();
     private readonly ResearchProject _project;
@@ -27,10 +31,16 @@ public sealed class ProjectCommandHandlerTests
     private static FakeCurrentUser User(Guid id, params string[] roles) =>
         new() { UserId = id, Roles = new HashSet<string>(roles, StringComparer.Ordinal) };
 
+    private UpdateProjectCommandHandler UpdateHandler(FakeCurrentUser user) =>
+        new(_projects, _members, _activities, _workflow, user, _clock);
+
+    private DeleteProjectCommandHandler DeleteHandler(FakeCurrentUser user) =>
+        new(_projects, _activities, _workflow, user, _clock);
+
     [Fact]
     public async Task Update_OwnerCanChangeContentAndStatus()
     {
-        var handler = new UpdateProjectCommandHandler(_projects, User(_ownerId, RoleNames.Researcher));
+        var handler = UpdateHandler(User(_ownerId, RoleNames.Researcher));
 
         var dto = await handler.Handle(
             new UpdateProjectCommand(
@@ -51,7 +61,7 @@ public sealed class ProjectCommandHandlerTests
     [Fact]
     public async Task Update_OtherResearcherIsForbidden()
     {
-        var handler = new UpdateProjectCommandHandler(_projects, User(_otherResearcherId, RoleNames.Researcher));
+        var handler = UpdateHandler(User(_otherResearcherId, RoleNames.Researcher));
 
         await Assert.ThrowsAsync<ForbiddenException>(() => handler.Handle(
             new UpdateProjectCommand(_project.Id, "Hijacked", null, null, null, null),
@@ -61,7 +71,7 @@ public sealed class ProjectCommandHandlerTests
     [Fact]
     public async Task Update_AdministratorCanChangeAnyProject()
     {
-        var handler = new UpdateProjectCommandHandler(_projects, User(Guid.CreateVersion7(), RoleNames.Administrator));
+        var handler = UpdateHandler(User(Guid.CreateVersion7(), RoleNames.Administrator));
 
         var dto = await handler.Handle(
             new UpdateProjectCommand(_project.Id, "Curated by admin", null, null, null, "Active"),
@@ -76,7 +86,7 @@ public sealed class ProjectCommandHandlerTests
     {
         _project.Archive();
 
-        var handler = new UpdateProjectCommandHandler(_projects, User(_ownerId, RoleNames.Researcher));
+        var handler = UpdateHandler(User(_ownerId, RoleNames.Researcher));
 
         await Assert.ThrowsAsync<DomainException>(() => handler.Handle(
             new UpdateProjectCommand(_project.Id, "Renamed", null, null, null, null),
@@ -88,7 +98,7 @@ public sealed class ProjectCommandHandlerTests
     {
         await _projects.AddAsync(ResearchProject.Create("Second project", null, _ownerId));
 
-        var handler = new UpdateProjectCommandHandler(_projects, User(_ownerId, RoleNames.Researcher));
+        var handler = UpdateHandler(User(_ownerId, RoleNames.Researcher));
 
         await Assert.ThrowsAsync<ConflictException>(() => handler.Handle(
             new UpdateProjectCommand(_project.Id, "Second project", null, null, null, null),
@@ -98,7 +108,7 @@ public sealed class ProjectCommandHandlerTests
     [Fact]
     public async Task Delete_OtherResearcherIsForbidden()
     {
-        var handler = new DeleteProjectCommandHandler(_projects, User(_otherResearcherId, RoleNames.Researcher));
+        var handler = DeleteHandler(User(_otherResearcherId, RoleNames.Researcher));
 
         await Assert.ThrowsAsync<ForbiddenException>(() =>
             handler.Handle(new DeleteProjectCommand(_project.Id), CancellationToken.None));
@@ -107,19 +117,23 @@ public sealed class ProjectCommandHandlerTests
     }
 
     [Fact]
-    public async Task Delete_OwnerRemovesTheProject()
+    public async Task Delete_OwnerSoftDeletesTheProjectAndKeepsHistory()
     {
-        var handler = new DeleteProjectCommandHandler(_projects, User(_ownerId, RoleNames.Researcher));
+        var handler = DeleteHandler(User(_ownerId, RoleNames.Researcher));
 
         await handler.Handle(new DeleteProjectCommand(_project.Id), CancellationToken.None);
 
-        Assert.Empty(_projects.Projects);
+        Assert.True(_project.IsDeleted);
+        Assert.NotNull(await _projects.GetByIdIncludingDeletedAsync(_project.Id));
+        Assert.Null(await _projects.GetByIdAsync(_project.Id));
+        Assert.Contains(_activities.Activities, activity =>
+            activity.Type == ProjectActivityType.ProjectDeleted);
     }
 
     [Fact]
     public async Task Delete_MissingProjectReturnsNotFound()
     {
-        var handler = new DeleteProjectCommandHandler(_projects, User(_ownerId, RoleNames.Researcher));
+        var handler = DeleteHandler(User(_ownerId, RoleNames.Researcher));
 
         await Assert.ThrowsAsync<NotFoundException>(() =>
             handler.Handle(new DeleteProjectCommand(Guid.CreateVersion7()), CancellationToken.None));
