@@ -1,0 +1,58 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: zabanlab-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-zabanlab}
+      POSTGRES_USER: ${POSTGRES_USER:-zabanlab}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-zabanlab} -d ${POSTGRES_DB:-zabanlab}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: zabanlab-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/ZabanLab.Api/Dockerfile
+    container_name: zabanlab-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Default: Host=postgres;Port=5432;Database=${POSTGRES_DB:-zabanlab};Username=${POSTGRES_USER:-zabanlab};Password=${POSTGRES_PASSWORD:-change_me}
+      Jwt__SigningKey: ${Jwt__SigningKey:-development_only_signing_key_change_me_32_chars}
+      Redis__Enabled: "true"
+      Redis__ConnectionString: redis:6379
+      Database__MigrateOnStartup: "true"
+      Database__SeedRolesOnStartup: "true"
+      AiService__BaseUrl: ${AiService__BaseUrl:-http://ai-service:8000}
+    ports:
+      - "5080:8080"
+
+volumes:
+  postgres_data:
+  redis_data:

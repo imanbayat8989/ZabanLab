@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ZabanLab.Infrastructure</RootNamespace>
+    <AssemblyName>ZabanLab.Infrastructure</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ZabanLab.Application\ZabanLab.Application.csproj" />
+    <ProjectReference Include="..\ZabanLab.Domain\ZabanLab.Domain.csproj" />
+    <ProjectReference Include="..\ZabanLab.Shared\ZabanLab.Shared.csproj" />
+  </ItemGroup>
+
+  <!-- Identity, JWT and HTTP abstractions come from the ASP.NET Core shared framework. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ZabanLab.UnitTests" />
+    <InternalsVisibleTo Include="ZabanLab.IntegrationTests" />
+  </ItemGroup>
+
+</Project>

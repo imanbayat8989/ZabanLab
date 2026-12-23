@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ZabanLab.Domain</RootNamespace>
+    <AssemblyName>ZabanLab.Domain</AssemblyName>
+  </PropertyGroup>
+
+  <!-- Domain has no project or package references by design. -->
+
+</Project>

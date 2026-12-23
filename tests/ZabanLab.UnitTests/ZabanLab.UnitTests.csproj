@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ZabanLab.UnitTests</RootNamespace>
+    <AssemblyName>ZabanLab.UnitTests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ZabanLab.Application\ZabanLab.Application.csproj" />
+    <ProjectReference Include="..\..\src\ZabanLab.Domain\ZabanLab.Domain.csproj" />
+    <ProjectReference Include="..\..\src\ZabanLab.Infrastructure\ZabanLab.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\ZabanLab.Shared\ZabanLab.Shared.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

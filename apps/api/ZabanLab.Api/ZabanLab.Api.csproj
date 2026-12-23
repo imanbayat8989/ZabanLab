@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <RootNamespace>ZabanLab.Api</RootNamespace>
+    <AssemblyName>ZabanLab.Api</AssemblyName>
+    <UserSecretsId>zabanlab-api</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\ZabanLab.Application\ZabanLab.Application.csproj" />
+    <ProjectReference Include="..\..\..\src\ZabanLab.Infrastructure\ZabanLab.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\src\ZabanLab.Shared\ZabanLab.Shared.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Asp.Versioning.Mvc" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Swashbuckle.AspNetCore" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ZabanLab.IntegrationTests" />
+  </ItemGroup>
+
+</Project>

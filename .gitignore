@@ -1,0 +1,46 @@
+# .NET build output
+bin/
+obj/
+artifacts/
+*.user
+*.suo
+
+# User secrets and local environment
+.env
+.env.*
+!.env.example
+*.env.local
+appsettings.Local.json
+appsettings.*.local.json
+secrets.json
+*.pfx
+*.p12
+*.key
+*.pem
+
+# Rider / Visual Studio / VS Code
+.idea/
+.vs/
+.vscode/
+
+# Test and coverage artifacts
+TestResults/
+coverage*.xml
+coverage*.json
+*.trx
+
+# Logs and temporary files
+logs/
+*.log
+*.tmp
+*.bak
+*.swp
+
+# Node and frontend build output (future)
+node_modules/
+dist/
+build/
+
+# OS files
+Thumbs.db
+.DS_Store
