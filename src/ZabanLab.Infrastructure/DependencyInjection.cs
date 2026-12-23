@@ -48,6 +48,10 @@ public static class DependencyInjection
         services.AddScoped<IRefreshTokenStore, RefreshTokenStore>();
         services.AddScoped<IUserAccountService, UserAccountService>();
         services.AddScoped<IResearchProjectRepository, ResearchProjectRepository>();
+        services.AddScoped<IProjectMemberRepository, ProjectMemberRepository>();
+        services.AddScoped<IProjectReviewRepository, ProjectReviewRepository>();
+        services.AddScoped<IProjectActivityRepository, ProjectActivityRepository>();
+        services.AddScoped<IProjectWorkflowExecutor, ProjectWorkflowExecutor>();
 
         services.AddHealthChecks()
             .AddCheck<DatabaseHealthCheck>(name: "database", tags: ["ready"]);
@@ -190,7 +194,9 @@ public static class DependencyInjection
             .AddPolicy(AuthorizationPolicies.AdministratorOnly, policy =>
                 policy.RequireAuthenticatedUser().RequireRole(RoleNames.Administrator))
             .AddPolicy(AuthorizationPolicies.ResearcherOnly, policy =>
-                policy.RequireAuthenticatedUser().RequireRole(RoleNames.Researcher, RoleNames.Administrator));
+                policy.RequireAuthenticatedUser().RequireRole(RoleNames.Researcher, RoleNames.Administrator))
+            .AddPolicy(AuthorizationPolicies.ReviewerOnly, policy =>
+                policy.RequireAuthenticatedUser().RequireRole(RoleNames.Reviewer));
     }
 
     private static void AddCaching(IServiceCollection services, IConfiguration configuration)
@@ -240,4 +246,5 @@ public static class AuthorizationPolicies
 {
     public const string AdministratorOnly = "AdministratorOnly";
     public const string ResearcherOnly = "ResearcherOnly";
+    public const string ReviewerOnly = "ReviewerOnly";
 }
