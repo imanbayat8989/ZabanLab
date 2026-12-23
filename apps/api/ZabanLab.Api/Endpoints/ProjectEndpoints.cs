@@ -71,9 +71,9 @@ public static class ProjectEndpoints
             .WithName("ListProjects")
             .WithSummary("Lists projects with pagination, filtering, search and sorting.")
             .WithDescription(
-                "A researcher sees only their own projects. Reviewers and administrators see all " +
-                "projects. Filter with status, search by title, sort by name, status, createdAtUtc " +
-                "or updatedAtUtc.")
+                "A researcher sees projects they own or belong to as a member. Reviewers and " +
+                "administrators see all projects. Soft-deleted projects are excluded for everyone. " +
+                "Filter with status, search by title, sort by name, status, createdAtUtc or updatedAtUtc.")
             .Produces<PagedResult<ProjectDto>>(StatusCodes.Status200OK)
             .Produces<ApiResponse>(StatusCodes.Status400BadRequest)
             .Produces<ApiResponse>(StatusCodes.Status401Unauthorized);
@@ -90,7 +90,9 @@ public static class ProjectEndpoints
             .RequireAuthorization()
             .WithName("GetProjectById")
             .WithSummary("Returns one research project.")
-            .WithDescription("The owner, a reviewer or an administrator can read a project.")
+            .WithDescription(
+                "The owner, a project member, a reviewer or an administrator can read a project. " +
+                "A soft-deleted project returns 404.")
             .Produces<ProjectDto>(StatusCodes.Status200OK)
             .Produces<ApiResponse>(StatusCodes.Status401Unauthorized)
             .Produces<ApiResponse>(StatusCodes.Status403Forbidden)
@@ -118,8 +120,10 @@ public static class ProjectEndpoints
             .WithName("UpdateProject")
             .WithSummary("Replaces the content of a research project.")
             .WithDescription(
-                "Only the owner or an administrator can update a project. An archived project " +
-                "cannot be changed. The optional status moves the project between Draft, Active and Archived.")
+                "The owner, a Collaborator member or an administrator can edit content. Only the " +
+                "owner or an administrator can change status. Content is read-only while UnderReview, " +
+                "Approved or Archived. The optional status moves the project between Draft, Active and " +
+                "Archived only; review states use the review endpoints.")
             .Produces<ProjectDto>(StatusCodes.Status200OK)
             .Produces<ApiResponse>(StatusCodes.Status400BadRequest)
             .Produces<ApiResponse>(StatusCodes.Status401Unauthorized)
@@ -140,8 +144,9 @@ public static class ProjectEndpoints
             .WithName("DeleteProject")
             .WithSummary("Deletes a research project.")
             .WithDescription(
-                "Only the owner or an administrator can delete a project. Its text analysis records " +
-                "are deleted with it (ON DELETE CASCADE).")
+                "Only the owner or an administrator can delete a project. Deletion is a soft delete: " +
+                "the project is hidden from normal endpoints, while members, reviews and activity stay " +
+                "in the database for audit. An administrator can inspect deleted projects.")
             .Produces(StatusCodes.Status204NoContent)
             .Produces<ApiResponse>(StatusCodes.Status401Unauthorized)
             .Produces<ApiResponse>(StatusCodes.Status403Forbidden)

@@ -208,6 +208,10 @@ api.MapSystemEndpoints();
 api.MapAuthEndpoints();
 api.MapUserEndpoints();
 api.MapProjectEndpoints();
+api.MapProjectMemberEndpoints();
+api.MapProjectReviewEndpoints();
+api.MapProjectActivityEndpoints();
+api.MapProjectAuditEndpoints();
 
 app.MapOpenApi();
 
