@@ -73,7 +73,7 @@ if (swaggerEnabled)
         {
             Title = "ZabanLab API",
             Version = "v1",
-            Description = "Persian NLP research platform API: authentication, user management and research projects."
+            Description = "Persian NLP research platform API: authentication, user management, research projects, project collaboration, review workflow and audit history."
         });
 
         options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme

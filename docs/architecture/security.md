@@ -81,21 +81,54 @@ Role policies (`ZabanLab.Infrastructure.AuthorizationPolicies`):
 |---------------------|------------------------------------------------------|
 | `AdministratorOnly` | authenticated + role `Administrator`                 |
 | `ResearcherOnly`    | authenticated + role `Researcher` or `Administrator` |
+| `ReviewerOnly`      | authenticated + role `Reviewer`                      |
 
 Resource-level rules (`ZabanLab.Domain.Modules.Projects.ProjectAccessRules`), enforced inside
-the Application handlers, not only in the route:
+the Application handlers, not only in the route.
 
-| Actor                        | View project   | Update project | Delete project |
-|------------------------------|----------------|----------------|----------------|
-| Owner (Researcher)           | yes            | yes            | yes            |
-| Other Researcher             | no (403)       | no (403)       | no (403)       |
-| Reviewer (no Researcher role)| yes, every project | no (403)   | no (403)       |
-| Administrator                | yes, every project | yes        | yes            |
+### Project roles and permissions
 
-Reviewer read access is an explicit decision: reviewers must see research to review it, but
-they must not change it. A reviewer who also holds the `Researcher` role can create their own
-projects, because `ResearcherOnly` passes; they still cannot change another researcher's
-project.
+| Permission | Admin | Owner | Collaborator | Project Reviewer member | Viewer member | Global Reviewer, not member | Researcher, not member |
+|---|---|---|---|---|---|---|---|
+| View project | yes | yes | yes | yes | yes | yes | no (403) |
+| Edit content | yes | yes (editable states) | yes (editable states) | no | no | no | no |
+| Soft delete | yes | yes | no | no | no | no | no |
+| Manage lifecycle / status | yes | yes | no | no | no | no | no |
+| Submit / withdraw review | yes | yes | no | no | no | no | no |
+| List members | yes | yes | yes | yes | yes | no | no |
+| Add / change / remove members | yes | yes | no | no | no | no | no |
+| List reviews | all rounds | all rounds | no | own only | no | no | no |
+| Submit review decision | assigned reviewer only | no | no | assigned + eligible only | no | no | no |
+| View activity | yes | yes | yes | yes | yes | no | no |
+| View deleted project | admin audit paths | no (404) | no | no | no | no | no |
+| `includeDeleted=true` on project reviews/activity | yes | no (403) | no | no | no | no | no |
+| `GET /projects/deleted` | yes | no | no | no | no | no | no |
+
+### Collaboration safeguards
+
+- Membership role must match the target account's current global role in the identity store:
+  `Collaborator` needs global `Researcher` or `Administrator`, `Reviewer` needs global
+  `Reviewer`, `Viewer` needs any active account. The owner role cannot be assigned.
+- The owner membership row is immutable and the project owner cannot be removed.
+- A caller cannot add or change themselves to the project `Reviewer` role.
+- A `Reviewer` member with a `Pending` review in the current round cannot be removed or
+  demoted (409). Archived projects reject membership changes (409).
+- `submit-for-review` checks every project `Reviewer` member against the identity store:
+  account exists, is active and still holds the global `Reviewer` role. No eligible reviewer
+  means HTTP 400 with detail key `Reviewers`.
+- Review decisions re-check the assigned reviewer against the identity store. An
+  `Administrator` needs the global `Reviewer` role, project `Reviewer` membership and the
+  specific assignment; administrator status alone cannot approve or request changes.
+- Review statuses are reachable only through the workflow endpoints. `PUT /projects/{id}`
+  accepts only `Draft`, `Active` and `Archived`.
+- Project content is read-only while `UnderReview`, `Approved` or `Archived`.
+- Membership changes, withdrawal, submission and decisions run in one transaction with a
+  PostgreSQL row lock on the project (`SELECT ... FOR UPDATE`). Concurrent submission attempts
+  produce one success and one 409; membership changes cannot race reviewer assignment.
+- Review round numbers increase monotonically per project via the locked project update.
+  Round history stays readable, including `Cancelled` and `ChangesRequested` rows.
+- A soft-deleted project is hidden from normal endpoints (404/absent from lists). Only
+  administrator audit routes can read its reviews and activity.
 
 User management rules, enforced in the handlers:
 
@@ -144,4 +177,8 @@ type name is added for 5xx responses.
 - No multi-factor authentication.
 - No API key issuing endpoint; the entity and storage rules exist.
 - Access tokens stay valid until they expire (60 minutes). A deactivated user therefore keeps
-  a valid access token for at most one hour; refresh tokens are revoked immediately.
+  a valid access token for at most one hour; refresh tokens are revoked immediately. Review
+  decisions and membership role validation use the identity store, so they reject a stale
+  role immediately.
+- Soft-deleted projects keep their history and personal data until a future purge policy or
+  restore feature is added. Phase 3 has no purge or restore endpoint.

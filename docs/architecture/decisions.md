@@ -166,3 +166,44 @@ account the administrator role and exits.
 vulnerability in projects of this kind.
 **Consequence.** The first administrator must register through the normal endpoint and be
 promoted on the server. The procedure needs shell access to the host, which is intended.
+
+## ADR-019 - Project-level roles and permissions alongside global roles
+
+**Decision.** Add `ProjectMember` with roles `Owner`, `Collaborator`, `Reviewer` and `Viewer`.
+Keep global roles for platform access and add permission checks in `ProjectAccessRules` and
+the Application handlers. Global roles are not replaced.
+**Context.** Phase 3 needs collaboration without giving every global Reviewer or Researcher
+access to every project. A researcher can own one project, collaborate on another and view a
+third.
+**Consequence.** Each project has one owner and explicit members. Creation adds the owner row
+and writes `ProjectCreated` activity in one transaction. Membership role must match the target
+account's current global role. The owner row is immutable and self-assignment as `Reviewer`
+is forbidden. Existing Phase 1/2 ownership rules still apply.
+
+## ADR-020 - Review rounds with project row locking
+
+**Decision.** Store the latest round number in `research_projects.ReviewRound` and store one
+`ProjectReview` row per reviewer per round. Project workflow mutations run in one transaction
+inside `IProjectWorkflowExecutor`; the locked variant takes `SELECT ... FOR UPDATE` on the
+project row before membership and review operations.
+**Context.** Concurrent submissions could otherwise create duplicate rounds or duplicate
+assignments. Membership changes could race reviewer assignment, and decisions could race
+withdrawal.
+**Consequence.** Round numbers increase monotonically per project. Unique index
+(`ProjectId`, `Round`, `ReviewerUserId`) is a second guard. Membership changes, submission,
+withdrawal, decisions and soft delete serialize on the project row. A retry clears the EF
+change tracker before it runs. Administrator status does not bypass reviewer assignment,
+global Reviewer role or active-account checks.
+
+## ADR-021 - Soft delete preserves audit history
+
+**Decision.** Soft delete `research_projects` with `IsDeleted`, `DeletedAtUtc` and
+`DeletedByUserId`. Hide deleted projects through an EF Core global query filter. Keep
+membership, review and activity rows. Replace the owner/name unique index with a partial
+unique index where `IsDeleted = false`.
+**Context.** Hard delete with cascade would destroy the review and activity history required
+for audit. Copying history to archive tables would duplicate schema and code.
+**Consequence.** Normal endpoints still return 404 after delete, so Phase 2 behavior is kept.
+Administrator audit routes can list deleted projects and read their reviews and activity.
+The old project name can be reused. A future hard-purge or restore feature can build on the
+same columns. Only administrator audit repository methods use `IgnoreQueryFilters()`.

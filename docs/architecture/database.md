@@ -21,7 +21,10 @@ Tested with PostgreSQL 19.0 on Windows. The Docker image is `postgres:17-alpine`
 |------------------------|-------------|----------------------------------------------------------------|
 | `users`, `roles`, ...  | Identity    | Managed by ASP.NET Core Identity; `users` adds `DisplayName`, `IsActive`, `CreatedAtUtc` |
 | `refresh_tokens`       | Identity    | Hash only, unique hash index, FK to `users` (`ON DELETE CASCADE`) |
-| `research_projects`    | Projects    | Unique index on (`OwnerId`, `Name`), status stored as string, `Objectives`, `Methodology` |
+| `research_projects`    | Projects    | Partial unique index on (`OwnerId`, `Name`) where not deleted, status stored as string, `ReviewRound`, soft-delete columns |
+| `project_members`      | Projects    | Project membership and project role; unique (`ProjectId`, `UserId`) |
+| `project_reviews`      | Projects    | Reviewer assignments per round; unique (`ProjectId`, `Round`, `ReviewerUserId`) |
+| `project_activities`   | Projects    | Immutable audit entries for project actions             |
 | `text_analysis_records`| TextAnalysis| FK to project (cascade), FK to model (set null), precision 5,4  |
 | `ai_models`            | AiModels    | Unique index on (`Name`, `Version`)                             |
 | `api_keys`             | ApiKeys     | Unique hash index; only the hash and a short prefix are stored  |
@@ -53,14 +56,46 @@ inside a transaction, and the new row is inserted in the same transaction.
 | `IX_refresh_tokens_TokenHash` (unique) | Lookup by hash; rejects duplicate inserts |
 | `IX_refresh_tokens_UserId`          | Revoke every session of a user          |
 | `IX_refresh_tokens_ExpiresAtUtc`    | Cleanup of expired tokens               |
-| `IX_research_projects_OwnerId_Name` (unique) | One title per owner            |
+| `IX_research_projects_OwnerId_Name` (unique, filter `"IsDeleted" = false`) | One title per owner among live projects |
 | `IX_research_projects_Status`       | Filter by status                        |
+| `IX_research_projects_IsDeleted_OwnerId` | Administrator deleted-project audit |
+| `IX_project_members_ProjectId_UserId` (unique) | One role per user in a project |
+| `IX_project_reviews_ProjectId_Round_ReviewerUserId` (unique) | One assignment per reviewer per round |
+| `IX_project_reviews_ReviewerUserId_Status` | Reviewer workload lookup          |
+| `IX_project_activities_ProjectId_CreatedAtUtc` | Project audit history page      |
 | `IX_users_IsActive`                 | Find deactivated accounts               |
 
 Delete behaviour is explicit in the configurations:
 `refresh_tokens`, `role_claims`, `user_claims`, `user_logins`, `user_tokens`, `user_roles`
 cascade from their parent; `evaluation_runs.ProjectId` and `text_analysis_records.AiModelId`
 are `SET NULL`; `text_analysis_records.ProjectId` and `evaluation_runs.AiModelId` cascade.
+
+Phase 3 project deletion is a **soft delete**. `DELETE /projects/{id}` sets `IsDeleted`,
+`DeletedAtUtc` and `DeletedByUserId`; it does not remove rows. A global EF Core query filter
+hides deleted projects from normal queries, while `project_members`, `project_reviews` and
+`project_activities` stay intact. The foreign keys keep `ON DELETE CASCADE` so a future hard
+purge remains possible. Only administrator audit repository methods use
+`IgnoreQueryFilters()`. The partial unique index releases the old project name so the owner
+can reuse it. `DeletedByUserId` is `SET NULL` if the user is later removed.
+
+### Collaboration tables
+
+`project_members`:
+
+| Column       | Type            | Notes                                              |
+|--------------|-----------------|----------------------------------------------------|
+| `Id`         | `uuid`          | Primary key                                        |
+| `ProjectId`  | `uuid`          | FK to `research_projects`, cascade                 |
+| `UserId`     | `uuid`          | FK to `users`, cascade                             |
+| `Role`       | `varchar(20)`   | `Owner`, `Collaborator`, `Reviewer`, `Viewer`      |
+| audit columns| `timestamptz` / `varchar(100)` | `CreatedAtUtc`, `CreatedBy`, `UpdatedAtUtc`, `UpdatedBy` |
+
+`project_reviews` adds `Round` (int), `ReviewerUserId`, `RequestedByUserId` (both FK to
+`users`, restrict), `Status` (string: `Pending`, `Approved`, `ChangesRequested`, `Cancelled`),
+`Comment` (`varchar(2000)`), `DecidedAtUtc`, and audit columns.
+
+`project_activities` has `Id`, `ProjectId` (cascade), `ActorUserId` (`SET NULL`), `Type`
+(string), `Summary` (`varchar(500)`) and `CreatedAtUtc`. Entries are immutable.
 
 ## Connection string
 
@@ -95,6 +130,13 @@ src/ZabanLab.Infrastructure/Persistence/Migrations/
 |-----------|---------|
 | `InitialCreate` | Identity tables, projects, analysis, models, API keys, evaluation |
 | `AddAuthenticationAndProjectDetails` | `refresh_tokens`, `users.IsActive`, `projects.Objectives`, `projects.Methodology` |
+| `AddProjectCollaboration` | `project_members`, `project_reviews`, `project_activities`; project `ReviewRound`, soft-delete columns; partial unique index; owner membership backfill |
+
+The `AddProjectCollaboration` migration also inserts one `Owner` row in `project_members` for
+each existing `research_projects` row. Existing projects keep their status and get
+`ReviewRound = 0`. There is no review or activity backfill. The `Down` migration drops the
+new tables and columns and restores the original unique index; restoring that index needs no
+duplicate owner/name rows.
 
 A design-time factory (`ZabanLabDbContextFactory`) lets the EF tools work without starting
 the API. It reads `ConnectionStrings__Default`, so set that variable for EF commands.

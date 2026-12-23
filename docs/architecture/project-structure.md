@@ -23,7 +23,9 @@ src/ZabanLab.Domain/
   Common/                 Entity, AuditableEntity, DomainException, DomainValidationException,
                           DomainErrorCodes
   Modules/Identity/       RoleNames, RefreshToken
-  Modules/Projects/       ResearchProject, ProjectStatus, ProjectAccessRules
+  Modules/Projects/       ResearchProject, ProjectStatus, ProjectAccessRules, ProjectRole,
+                          ProjectPermission, ProjectMember, ProjectReview, ReviewStatus,
+                          ProjectActivity, ProjectActivityType
   Modules/TextAnalysis/   TextAnalysisRecord, AnalysisType, AnalysisStatus
   Modules/AiModels/       AiModel, ModelStatus
   Modules/ApiKeys/        ApiKey
@@ -41,8 +43,13 @@ src/ZabanLab.Application/
                           RegisterUser, Login, RefreshToken, Logout, GetCurrentUser,
                           UpdateProfile, ListUsers, GetUserById, ChangeUserStatus,
                           ChangeUserRoles
-  Modules/Projects/       repository contract, ProjectDto, ProjectListFilter, CreateProject,
-                          GetProjectById, ListProjects, UpdateProject, DeleteProject
+  Modules/Projects/       repository contracts, ProjectAuthorization, ProjectDto,
+                          ProjectMemberDto, ProjectReviewDto, ProjectActivityDto, DeletedProjectDto,
+                          ProjectListFilter, CreateProject, GetProjectById, ListProjects,
+                          UpdateProject, DeleteProject,
+                          Members/ (list, add, change role, remove),
+                          Reviews/ (submit, withdraw, list, decide, my reviews),
+                          Activity/GetProjectActivity, Audit/ListDeletedProjects
   Modules/System/         GetSystemInfoQuery + handler, SystemInfoDto
   DependencyInjection.cs  handler and validator registration
 
@@ -52,16 +59,18 @@ src/ZabanLab.Infrastructure/
   Authentication/         JwtTokenService, RefreshTokenService, JwtBearerErrorResponses
   Services/               HttpContextCurrentUser, SystemDateTimeProvider,
                           DistributedCacheService, AiServiceClient
-  Persistence/            ZabanLabDbContext, configurations (refresh tokens included),
-                          repositories (projects, refresh tokens), DatabaseInitializer,
-                          AdministratorBootstrapper, design-time factory, migrations,
-                          health checks
+  Persistence/            ZabanLabDbContext, configurations (projects, members, reviews,
+                          activity, refresh tokens included), repositories (projects, members,
+                          reviews, activity, refresh tokens), ProjectWorkflowExecutor,
+                          DatabaseInitializer, AdministratorBootstrapper, design-time factory,
+                          migrations, health checks
 
 apps/api/ZabanLab.Api/
   Program.cs              logging, DI, versioning, CORS, rate limiting, pipeline, endpoints,
                           --promote-admin command
   Endpoints/              HealthEndpoints, SystemEndpoints, AuthEndpoints, UserEndpoints,
-                          ProjectEndpoints, RateLimitPolicies
+                          ProjectEndpoints, ProjectMemberEndpoints, ProjectReviewEndpoints,
+                          ProjectActivityEndpoints, ProjectAuditEndpoints, RateLimitPolicies
   Middleware/             CorrelationIdMiddleware, ExceptionHandlingMiddleware
   OpenApi/                BearerSecuritySchemeDocumentTransformer,
                           BearerSecurityRequirementOperationTransformer,
@@ -74,16 +83,17 @@ apps/api/ZabanLab.Api/
   appsettings*.json       non-secret settings per environment
 
 tests/ZabanLab.UnitTests/
-  Domain/                 ResearchProject, RefreshToken, ProjectAccessRules
+  Domain/                 ResearchProject, ProjectWorkflowDomain, RefreshToken, ProjectAccessRules
   Application/            identity validators, login, register, refresh, user management,
-                          project handlers
+                          project, membership, review, activity and audit handlers
   Infrastructure/, Shared/, TestDoubles/
 
 tests/ZabanLab.IntegrationTests/
   ZabanLabApiFactory.cs     real pipeline + EF Core InMemory (probes and routing)
   PostgresApiFactory.cs     real pipeline + real PostgreSQL (authentication, projects, users)
   TestSupport/              registration, login, token and role helpers
-  Endpoints/                health, system info, OpenAPI, auth, projects, user management
+  Endpoints/                health, system info, OpenAPI, auth, projects, user management,
+                          collaboration, reviews, activity, soft delete and audit
 ```
 
 ## Naming conventions

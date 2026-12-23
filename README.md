@@ -11,6 +11,8 @@ Python FastAPI inference service are separate, independent projects.
 - Entity Framework Core 10 + PostgreSQL
 - ASP.NET Core Identity + JWT access tokens + rotating refresh tokens
 - Research project management with resource-level authorization
+- Project collaboration: members, project roles, review workflow with rounds, activity audit
+- Soft delete that preserves project history for administrator audit
 - User management for administrators
 - OpenAPI, Swagger UI, API versioning, health checks, rate limiting, structured logging
 - xUnit unit tests and PostgreSQL integration tests
@@ -110,8 +112,19 @@ All public routes live under `/api/v1`.
 | POST   | `/api/v1/projects`                | `Researcher` or `Administrator` | Creates a project.              |
 | GET    | `/api/v1/projects`                | bearer              | Paged, filtered, searchable project list.    |
 | GET    | `/api/v1/projects/{id}`           | bearer + ownership  | One project.                                 |
-| PUT    | `/api/v1/projects/{id}`           | bearer + ownership  | Replaces project content and status.         |
-| DELETE | `/api/v1/projects/{id}`           | bearer + ownership  | Deletes a project.                           |
+| PUT    | `/api/v1/projects/{id}`           | bearer + ownership/membership | Replaces project content and status. |
+| DELETE | `/api/v1/projects/{id}`           | bearer + ownership  | Soft deletes a project; history is kept.     |
+| GET    | `/api/v1/projects/{projectId}/members` | bearer + project access | Lists project members.                  |
+| POST   | `/api/v1/projects/{projectId}/members` | Owner or Administrator | Adds a project member.                   |
+| PUT    | `/api/v1/projects/{projectId}/members/{userId}` | Owner or Administrator | Changes a member role.       |
+| DELETE | `/api/v1/projects/{projectId}/members/{userId}` | Owner or Administrator | Removes a member.               |
+| POST   | `/api/v1/projects/{projectId}/submit-for-review` | Owner or Administrator | Starts a new review round.      |
+| POST   | `/api/v1/projects/{projectId}/withdraw-review` | Owner or Administrator | Cancels pending reviews of the round. |
+| GET    | `/api/v1/projects/{projectId}/reviews` | Owner/Admin or project Reviewer | Lists review assignments.       |
+| POST   | `/api/v1/projects/{projectId}/reviews/{reviewId}/decision` | Assigned eligible Reviewer | Approves or requests changes. |
+| GET    | `/api/v1/projects/{projectId}/activity` | Admin or project member | Paged project activity.                 |
+| GET    | `/api/v1/reviews/mine`            | `Reviewer`          | Paged list of the caller's review assignments. |
+| GET    | `/api/v1/projects/deleted`        | `Administrator`     | Paged list of soft-deleted projects.         |
 | GET    | `/swagger`                        | none                | Swagger UI. Enabled in Development by default.|
 | GET    | `/swagger/v1/swagger.json`        | none                | OpenAPI document used by Swagger UI.         |
 | GET    | `/openapi/v1.json`                | none                | OpenAPI 3.1 document with the `Bearer` scheme.|
@@ -160,6 +173,7 @@ PostgreSQL with EF Core. Migrations:
 |----------------------------------------|-------------------------------------------------------------|
 | `20261214221718_InitialCreate`         | Identity tables, projects, analysis, models, keys, evaluation |
 | `20261214224356_AddAuthenticationAndProjectDetails` | `refresh_tokens`, `users.IsActive`, project objectives and methodology |
+| `20261223171333_AddProjectCollaboration` | Project members, reviews and activity; review round, soft delete and owner backfill |
 
 ```powershell
 # apply the migrations (safe to repeat)
@@ -181,8 +195,12 @@ Details: [docs/architecture/database.md](docs/architecture/database.md).
   upper case, lower case, digit, symbol).
 - JWT bearer authentication with HMAC-SHA256 and validated issuer, audience and lifetime.
 - Rotating refresh tokens, stored as SHA-256 hashes, with reuse detection and revocation.
-- Role policies `AdministratorOnly` and `ResearcherOnly`, plus resource-level ownership checks
-  for every project operation.
+- Role policies `AdministratorOnly`, `ResearcherOnly` and `ReviewerOnly`, plus resource-level
+  ownership and project membership checks for every project operation.
+- Project roles: Owner, Collaborator, Reviewer and Viewer. Administrators keep project
+  management, but review decisions need an independent assignment and the global Reviewer role.
+- Review submission checks every project Reviewer against the identity store. Workflow changes
+  use a project row lock inside a transaction.
 - Rate limits: 120 requests per minute per address, and 10 per minute for login, register and
   refresh.
 - Secrets from environment variables or user secrets. No credential is stored in a tracked file.
@@ -212,22 +230,18 @@ docker compose up --build
 
 ## Verified state
 
-Checked on 2026-12-14 with SDK 10.0.405 and PostgreSQL 19.0:
+Checked on 2026-12-23 with SDK 10.0.405 and PostgreSQL 19.0:
 
 - `dotnet build apps/api/ZabanLab.sln` - succeeded, 0 warnings, 0 errors.
-- `dotnet test apps/api/ZabanLab.sln` - 129 passed (81 unit, 48 integration), 0 failed.
-  The integration tests use a real PostgreSQL database (`zabanlab_tests`) with the real
-  registration, including its retrying execution strategy.
-- `dotnet ef database update` - migration `20261214224356_AddAuthenticationAndProjectDetails`
-  applied to `zabanlab_dev`. `dotnet ef migrations has-pending-model-changes` reports no changes.
-- Real HTTP checks with the API on `http://127.0.0.1:5080` (42 checks, all passed):
-  health, readiness, system information, register (201/409/400), login (200/401), me (200/401),
-  refresh rotation and reuse detection (200/401), logout and refresh-after-logout (204/401),
-  project create/list/get/update/delete (201/200/200/204), ownership rejection (403) for
-  another researcher, reviewer read-only access, administrator project management, and the
-  `--promote-admin` command followed by administrator user management
-  (list, role change, self-role rejection, deactivate and reactivate).
-- All temporary test users, projects and refresh tokens were deleted afterwards. The
-  development database holds the three roles and no user.
+- `dotnet test apps/api/ZabanLab.sln` - 204 passed (144 unit, 60 integration), 0 failed.
+  Phase 3 tests cover membership roles, reviewer validation against the identity store,
+  review rounds, withdrawal and resubmission, administrator and Reviewer separation,
+  soft-delete audit history, concurrent submission and a membership/submission race.
+  The integration tests use a real PostgreSQL database (`zabanlab_tests`).
+- Migration `20261223171333_AddProjectCollaboration` applied to `zabanlab_tests` and
+  `zabanlab_dev`. `dotnet ef migrations has-pending-model-changes` reports no pending changes.
+- Development API on `http://127.0.0.1:5080`: `/api/v1/health` returned 200, `/swagger`
+  redirected with 301, and `/swagger/v1/swagger.json` plus `/openapi/v1.json` contain the
+  Phase 3 member, review, activity and deleted-project paths.
 
 Not verified: `docker compose`, Redis, and a real AI service (none is implemented yet).

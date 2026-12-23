@@ -82,9 +82,20 @@ defined by the DTO.
 | PUT    | `/api/v1/users/{id}/roles`        | `Administrator`          | `UserProfileDto`                |
 | POST   | `/api/v1/projects`                | `Researcher` or `Administrator` | `ProjectDto` (201)       |
 | GET    | `/api/v1/projects`                | bearer                   | `PagedResult<ProjectDto>`       |
-| GET    | `/api/v1/projects/{id}`           | bearer + ownership       | `ProjectDto`                    |
-| PUT    | `/api/v1/projects/{id}`           | bearer + ownership       | `ProjectDto`                    |
-| DELETE | `/api/v1/projects/{id}`           | bearer + ownership       | 204                             |
+| GET    | `/api/v1/projects/{id}`           | bearer + ownership/membership | `ProjectDto`              |
+| PUT    | `/api/v1/projects/{id}`           | bearer + ownership/membership | `ProjectDto`              |
+| DELETE | `/api/v1/projects/{id}`           | bearer + ownership       | 204 (soft delete)               |
+| GET    | `/api/v1/projects/{projectId}/members` | bearer + project access | `ProjectMemberDto[]`        |
+| POST   | `/api/v1/projects/{projectId}/members` | Owner or Administrator | `ProjectMemberDto` (201)       |
+| PUT    | `/api/v1/projects/{projectId}/members/{userId}` | Owner or Administrator | `ProjectMemberDto`   |
+| DELETE | `/api/v1/projects/{projectId}/members/{userId}` | Owner or Administrator | 204                  |
+| POST   | `/api/v1/projects/{projectId}/submit-for-review` | Owner or Administrator | `ProjectDto`         |
+| POST   | `/api/v1/projects/{projectId}/withdraw-review` | Owner or Administrator | `ProjectDto`           |
+| GET    | `/api/v1/projects/{projectId}/reviews` | Owner/Admin or project Reviewer | `ProjectReviewDto[]`       |
+| POST   | `/api/v1/projects/{projectId}/reviews/{reviewId}/decision` | Assigned eligible Reviewer | `ProjectReviewDto` |
+| GET    | `/api/v1/projects/{projectId}/activity` | Admin or project member | `PagedResult<ProjectActivityDto>` |
+| GET    | `/api/v1/reviews/mine`            | `Reviewer`               | `PagedResult<ProjectReviewDto>` |
+| GET    | `/api/v1/projects/deleted`        | `Administrator`          | `PagedResult<DeletedProjectDto>` |
 
 `/api/v1/health` is a liveness probe: it does not touch PostgreSQL. `/api/v1/health/ready`
 runs the `database` check with a 3 second timeout.
@@ -120,8 +131,40 @@ Invoke-RestMethod -Method Post -Uri "http://localhost:5080/api/v1/auth/refresh" 
 | `sortBy`        | `createdAtUtc` | `name`, `status`, `createdAtUtc`, `updatedAtUtc`      |
 | `sortDirection` | `desc`         | `asc` or `desc`                                       |
 
-A researcher always sees only their own projects. Reviewers and administrators see every
-project.
+A researcher sees projects they own or belong to as a member. Reviewers and administrators
+see every project. Soft-deleted projects are excluded from this list for everyone.
+
+## Collaboration and review rules
+
+- `GET /projects/{id}`: the owner, project members, global Reviewers and administrators can
+  read a non-deleted project.
+- `PUT /projects/{id}`: the owner, a `Collaborator` member or an administrator can edit
+  content. Only the owner or an administrator can change status. `Status` accepts `Draft`,
+  `Active` and `Archived`; review states use the review endpoints. Content is read-only in
+  `UnderReview`, `Approved` and `Archived`.
+- `DELETE /projects/{id}`: soft delete. Normal reads return 404 afterwards. Members, reviews
+  and activity stay in the database for audit.
+- Project roles: `Owner`, `Collaborator`, `Reviewer`, `Viewer`. The `Owner` row is created
+  with the project and cannot be changed or removed.
+- Membership assignment: `Collaborator` needs global `Researcher` or `Administrator`;
+  `Reviewer` needs global `Reviewer`; `Viewer` needs any active account. The owner role
+  cannot be assigned. A caller cannot assign themselves as `Reviewer`.
+- A `Reviewer` member with a `Pending` review in the current round cannot be removed or
+  demoted (409). Archived projects reject membership changes (409).
+- `submit-for-review`: allowed from `Active` or `ChangesRequested`. Every project `Reviewer`
+  member must exist, be active and still hold the global `Reviewer` role. If no eligible
+  reviewer exists, the API returns 400 with the `Reviewers` detail key. Each submission
+  creates round `ReviewRound + 1` and one `Pending` assignment per eligible reviewer.
+- `withdraw-review`: returns the project to `Active` and cancels pending reviews of the
+  current round. The round number stays and is not reused.
+- `decision`: `Approve` or `RequestChanges`. Only the assigned reviewer can decide, and the
+  caller must be active, hold the global `Reviewer` role and be a project `Reviewer` member.
+  `Administrator` status does not bypass these checks. `RequestChanges` requires a comment,
+  cancels other pending reviews of the round and moves the project to `ChangesRequested`.
+- `reviews` and `activity` accept `includeDeleted=true` for administrators only. Other
+  callers receive 403.
+- Review rounds are listed newest first. Filter with `?round=N`. Round numbers increase per
+  project and never repeat.
 
 ## OpenAPI and Swagger UI
 

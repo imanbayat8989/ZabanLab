@@ -67,6 +67,10 @@ HTTP request
 Route policies answer "may this kind of user call this route?". The handler answers "may this
 user touch this row?". Both are needed for resource-level security.
 
+Project workflow changes (membership, submission, withdrawal, decisions, deletion) run inside
+`IProjectWorkflowExecutor`. The locked variant uses one PostgreSQL transaction with a project
+row lock, so membership changes and review submission cannot race.
+
 Endpoints contain no business rules. They create a request object, dispatch it, and map the
 outcome to HTTP. The exception handler maps failures to status codes.
 
@@ -93,7 +97,7 @@ because it does not share tables with other modules.
 |---------------------|-------------------------------------------------------------------|
 | Identity and access | Register, login, refresh rotation, logout, profile, JWT, roles, policies. |
 | User management     | Paged list, details, profile update, activate, deactivate, role change. |
-| Research projects   | Full CRUD with ownership rules, pagination, status filter, title search, sorting. |
+| Research projects   | CRUD, soft delete, project roles and membership, review rounds and decisions, audit activity, pagination and search. |
 | Text analysis       | Entity + status machine. The AI call is prepared, not implemented. |
 | AI model management | Entity + lifecycle rules. No endpoints.                            |
 | Model evaluation    | Entity + metric rules. No endpoints.                              |
