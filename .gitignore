@@ -29,6 +29,9 @@ coverage*.xml
 coverage*.json
 *.trx
 
+# Local file storage root
+App_Data/
+
 # Logs and temporary files
 logs/
 *.log

@@ -6,10 +6,12 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using ZabanLab.Application.Common.Abstractions;
+using ZabanLab.Application.Modules.Datasets.Contracts;
 using ZabanLab.Application.Modules.Projects;
 using ZabanLab.Domain.Modules.Identity;
 using ZabanLab.Infrastructure.Authentication;
@@ -19,6 +21,7 @@ using ZabanLab.Infrastructure.Persistence;
 using ZabanLab.Infrastructure.Persistence.HealthChecks;
 using ZabanLab.Infrastructure.Persistence.Repositories;
 using ZabanLab.Infrastructure.Services;
+using ZabanLab.Infrastructure.Storage;
 
 namespace ZabanLab.Infrastructure;
 
@@ -36,6 +39,7 @@ public static class DependencyInjection
         services.AddHttpContextAccessor();
 
         AddDatabase(services, configuration, environment);
+        AddDatasetStorage(services, configuration, environment);
         AddIdentity(services);
         AddAuthentication(services, configuration, environment);
         AddCaching(services, configuration);
@@ -52,6 +56,12 @@ public static class DependencyInjection
         services.AddScoped<IProjectReviewRepository, ProjectReviewRepository>();
         services.AddScoped<IProjectActivityRepository, ProjectActivityRepository>();
         services.AddScoped<IProjectWorkflowExecutor, ProjectWorkflowExecutor>();
+        services.AddScoped<IDatasetRepository, DatasetRepository>();
+        services.AddScoped<IDatasetVersionRepository, DatasetVersionRepository>();
+        services.AddScoped<IDatasetDocumentRepository, DatasetDocumentRepository>();
+        services.AddScoped<IDatasetAssetRepository, DatasetAssetRepository>();
+        services.AddScoped<IDatasetValidationRepository, DatasetValidationRepository>();
+        services.AddScoped<IDatasetActivityRepository, DatasetActivityRepository>();
 
         services.AddHealthChecks()
             .AddCheck<DatabaseHealthCheck>(name: "database", tags: ["ready"]);
@@ -95,6 +105,38 @@ public static class DependencyInjection
                 options.EnableDetailedErrors();
                 options.EnableSensitiveDataLogging(false);
             }
+        });
+    }
+
+    private static void AddDatasetStorage(
+        IServiceCollection services,
+        IConfiguration configuration,
+        IHostEnvironment environment)
+    {
+        services.AddOptions<StorageOptions>()
+            .Bind(configuration.GetSection(StorageOptions.SectionName))
+            .ValidateOnStart();
+
+        services.AddSingleton<IValidateOptions<StorageOptions>>(
+            new StorageOptionsValidator(environment));
+
+        services.AddScoped<LocalFileStorage>();
+        services.AddScoped<IFileStorage>(serviceProvider =>
+            serviceProvider.GetRequiredService<LocalFileStorage>());
+
+        // Replace the Application default with the validated host configuration.
+        services.RemoveAll<DatasetAssetUploadOptions>();
+        services.AddSingleton(serviceProvider =>
+        {
+            var options = serviceProvider.GetRequiredService<IOptions<StorageOptions>>().Value;
+
+            return new DatasetAssetUploadOptions
+            {
+                MaxFileSizeBytes = options.MaxFileSizeBytes,
+                AllowedExtensions = new HashSet<string>(
+                    StorageOptionsValidation.NormalizeAllowedExtensions(options.AllowedExtensions),
+                    StringComparer.OrdinalIgnoreCase)
+            };
         });
     }
 
