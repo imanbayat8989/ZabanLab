@@ -4,6 +4,7 @@ Status: **design proposal only**. No Phase 4 source code, migration, test or pro
 This document waits for review and explicit approval before implementation.
 
 Design date: 2026-12-23. Revision 2: 2026-12-24. This revision refines authorization, versioning, file-storage security, lifecycle and corpus boundaries after review of the Phase 3 implementation. It replaces the matching sections of Revision 1.
+Revision 2.1: 2026-12-24. Adds the approved `PUT .../documents/{documentId}` Draft document update endpoint, activity type and tests.
 
 ## 0. Project state inspected before design
 
@@ -139,7 +140,7 @@ Entity boundaries:
 | `DatasetAssetType` | `CorpusFile`, `MetadataFile`, `Documentation`, `Archive`, `Other` | Purpose of an uploaded source file. |
 | `ValidationRunStatus` | `Passed`, `Failed` | Result of one validation run. |
 | `ValidationSeverity` | `Error`, `Warning` | Error blocks publish; warning informs. |
-| `DatasetActivityType` | `DatasetCreated`, `DatasetUpdated`, `DatasetStatusChanged`, `DatasetDeleted`, `VersionCreated`, `VersionMetadataUpdated`, `VersionPublished`, `VersionDiscarded`, `DocumentsAdded`, `DocumentRemoved`, `AssetUploaded`, `AssetRemoved`, `ValidationPassed`, `ValidationFailed` | Audit event type stored as string. |
+| `DatasetActivityType` | `DatasetCreated`, `DatasetUpdated`, `DatasetStatusChanged`, `DatasetDeleted`, `VersionCreated`, `VersionMetadataUpdated`, `VersionPublished`, `VersionDiscarded`, `DocumentsAdded`, `DocumentUpdated`, `DocumentRemoved`, `AssetUploaded`, `AssetRemoved`, `ValidationPassed`, `ValidationFailed` | Audit event type stored as string. |
 
 ### 3.3 Dataset properties and validation
 
@@ -197,7 +198,7 @@ Domain methods: `CreateDraft(datasetId, versionNumber, description, source, lice
 | `CharacterCount` | int, computed as `Text.Length` |
 | `TextHash` | `varchar(64)`, lowercase SHA-256 hex of UTF-8 bytes of `Text` |
 
-Important data rule: the domain never applies Unicode normalization, Arabic/Persian letter mapping, ZWNJ removal or HTML stripping. Persian text, half-spaces (U+200C) and mixed characters are stored exactly as supplied. Only validation reports suspicious content; it does not rewrite it. Documents are added only to a `Draft` version and can be removed only from a `Draft` version (hard delete of the draft row, with an activity entry). Published versions are immutable. Uploading a CSV, JSONL, TXT or other asset never creates, changes or removes a `DatasetDocument` in Phase 4.
+Important data rule: the domain never applies Unicode normalization, Arabic/Persian letter mapping, ZWNJ removal or HTML stripping. Persian text, half-spaces (U+200C) and mixed characters are stored exactly as supplied. Only validation reports suspicious content; it does not rewrite it. Documents are added only to a `Draft` version through the JSON batch endpoint, updated only while the parent version is `Draft` through `PUT .../documents/{documentId}`, and removed only from a `Draft` version (hard delete of the draft row, with an activity entry). `DatasetDocument.Update(externalId, title, text)` replaces the editable fields, validates them again and recalculates `CharacterCount` and `TextHash`; the handler checks that the version is Draft and calls `RegisterContentChange()` exactly once for each successful update. Published versions are immutable. Uploading a CSV, JSONL, TXT or other asset never creates, changes or removes a `DatasetDocument` in Phase 4.
 
 ### 3.6 DatasetAsset properties and validation
 
@@ -295,7 +296,7 @@ Matrix shows role permission before resource-state checks. `yes` means the role 
 | Update dataset metadata (`name`, `description`, `languageCode`) | yes | yes | yes | no | no | no | no |
 | Create a new Draft version | yes | yes | yes | no | no | no | no |
 | Update Draft version metadata | yes | yes | yes | no | no | no | no |
-| Add or remove Draft documents | yes | yes | yes | no | no | no | no |
+| Add, update or remove Draft documents | yes | yes | yes | no | no | no | no |
 | Upload or remove Draft assets | yes | yes | yes | no | no | no | no |
 | Run validation on a Draft version | yes | yes | yes | no | no | no | no |
 | Discard a Draft version | yes | yes | yes | no | no | no | no |
@@ -432,6 +433,7 @@ Phase 3 project states and rules are unchanged. `ChangesRequested` allows datase
 | Create dataset with version 1, or create a new version | starts at 1 | No increment event; new version has its own revision 1 even when docs/assets are absent. |
 | Update Draft version metadata (`description`, `source`, `license`, `sourceUrl`, `citation`) | +1 only when a stored value changes | Compare trimmed values. A request that changes nothing leaves the revision unchanged and writes no activity. |
 | Add a document batch | +1 per committed batch | One increment for the whole batch of 1..500 documents. A failed batch rolls back all rows and adds 0. |
+| Update a document with PUT | +1 per successful update | Draft only; replaces `ExternalId`, `Title` and `Text`, then recomputes `CharacterCount` and `TextHash`. It increments exactly once for each successful update, even when the submitted values are identical. |
 | Remove a document | +1 per committed removal | Hard delete of the Draft document row. |
 | Upload an asset | +1 when the asset metadata row commits | The file is saved outside the transaction; no increment happens if the DB step rolls back. |
 | Remove an asset | +1 when the asset metadata row deletion commits | Storage deletion happens after commit; its result does not change the revision. |
@@ -465,7 +467,8 @@ All dataset writes run through the existing `IProjectWorkflowExecutor.ExecuteWit
 |---|---|
 | Two create-version requests | One commits the next number and Draft; the second sees a Draft and returns 409. Numbers stay unique and sequential. |
 | Two publish requests for the same Draft | One commits `Published`; the second reloads, sees `Published` and returns 409. |
-| Publish and add document/asset/metadata edit | If the edit commits first, publish sees a newer revision and stale validation and returns 409. If publish commits first, the edit sees a Published version and returns 409. |
+| Two updates to the same document | Both run serially under the project lock. Each successful update increments `ContentRevision` once; the later commit becomes the stored document. Validation after either change must be rerun. |
+| Publish and a document add/update/remove, asset upload/remove or metadata edit | If the edit commits first, publish sees a newer revision and stale validation and returns 409. If publish commits first, the edit sees a Published version and returns 409. |
 | Validate and content edit | If validation commits first at revision R, the edit increments to R+1 and the run becomes stale for publish. If the edit commits first, validation checks the new revision R+1. The run never claims a revision it did not read. |
 | Archive/deprecate and content edit or validation | One state change wins; the other returns 409. Archive discards a Draft and retains its rows and files. |
 | Membership removal and dataset write | If removal commits first, the write re-checks membership and returns 403. If the write commits first, removal happens afterward. No write races a removed member. |
@@ -490,7 +493,7 @@ Version metadata and provenance (`description`, `source`, `license`, `sourceUrl`
 |---|---|---|---|
 | `Dataset` | The research collection inside one project | PostgreSQL metadata | Owns collection identity and lifecycle. Does not hold text or file bytes directly. |
 | `DatasetVersion` | One immutable Published snapshot or one editable Draft of the collection | PostgreSQL metadata and provenance | Owns `VersionNumber`, `ContentRevision` and the documents/assets of that release. |
-| `DatasetDocument` | One individual text record in a version | PostgreSQL `text` column | Added only through the JSON document batch endpoint. Removed only from a Draft version. |
+| `DatasetDocument` | One individual text record in a version | PostgreSQL `text` column | Added through the JSON document batch endpoint. Replaced through `PUT .../documents/{documentId}` only in a Draft version. Removed only from a Draft version. |
 | `DatasetAsset` | One original uploaded source file in a version, such as a CSV, JSONL or TXT file | File bytes in `IFileStorage`; metadata in PostgreSQL | Uploaded only to a Draft version. Never parsed into documents in Phase 4. |
 
 The corpus of a version is its documents plus its attached source assets. There is no separate `Corpus` table, no folder tree and no document-to-asset mapping table.
@@ -498,7 +501,7 @@ The corpus of a version is its documents plus its attached source assets. There 
 Boundary rules:
 
 - An asset upload, download, removal, archive or validation never creates, changes or removes a `DatasetDocument`. CSV, JSONL, TSV, TXT, JSON, Markdown and ZIP files uploaded as assets stay as opaque source files. They are source assets only in Phase 4.
-- Documents enter only through the JSON batch endpoint `POST .../versions/{versionNumber}/documents`, which accepts 1..500 records with optional `ExternalId`, optional `Title` and required `Text`. Documents and assets within one version are independent sets. A version may have documents without assets, assets without documents, or both; publish still requires at least one document.
+- Documents enter only through the JSON batch endpoint `POST .../versions/{versionNumber}/documents`, which accepts 1..500 records with optional `ExternalId`, optional `Title` and required `Text`. In a Draft version, `PUT .../documents/{documentId}` replaces the document's `ExternalId`, `Title` and `Text`, recalculates count and hash, and increments `ContentRevision` once. Documents and assets within one version are independent sets. A version may have documents without assets, assets without documents, or both; publish still requires at least one document.
 - File security inspection in Section 9 checks encoding, control characters and file signature for safety. It is not parsing or importing. It does not parse CSV/TSV rows or columns, does not parse JSON/JSONL fields, does not extract archives and does not infer documents from file content.
 - Automatic parsing/import is a future feature. It would need its own endpoint, explicit provenance link, validation codes and activity types; it must not silently modify a Draft when an asset is uploaded.
 - Each document can carry an optional `ExternalId` from a source corpus, an optional title and required text. `ExternalId` is unique inside a version when present. No automatic link is stored between a document and an asset in Phase 4; future import can add its own provenance.
@@ -687,6 +690,7 @@ Common query rules: `page >= 1`, `pageSize` 1..100 (default 20); unknown enum va
 | POST | `/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber:int}/publish` | Admin, Owner; version Draft; project writable; latest validation run Passed at current revision; at least one document | 200 `DatasetVersionDto` |
 | GET | `/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber:int}/documents` | Admin or project member; Viewer Published only; `page`, `pageSize`, `search`, `includeDeleted` Admin only | 200 `PagedResult<DatasetDocumentSummaryDto>` |
 | POST | `/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber:int}/documents` | Admin, Owner, Collaborator; version Draft; project writable; 1..500 documents; JSON only | 201 `DatasetDocumentBatchResultDto` |
+| PUT | `/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber:int}/documents/{documentId:guid}` | Admin, Owner, Collaborator; version Draft; project writable; replaces `externalId`, `title` and `text`; recomputes count and hash; increments `ContentRevision` once | 200 `DatasetDocumentDto` |
 | GET | `/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber:int}/documents/{documentId:guid}` | Admin or project member; Viewer Published only; `includeDeleted` Admin only | 200 `DatasetDocumentDto` |
 | DELETE | `/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber:int}/documents/{documentId:guid}` | Admin, Owner, Collaborator; version Draft; project writable | 204 |
 | GET | `/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber:int}/assets` | Admin or project member; Viewer Published only; `page`, `pageSize`, `includeDeleted` Admin only | 200 `PagedResult<DatasetAssetDto>` |
@@ -783,6 +787,33 @@ Add documents batch - `POST .../versions/1/documents` (Owner, Collaborator or Ad
   ]
 }
 ```
+
+Update draft document - `PUT .../versions/1/documents/{documentId}` (Owner, Collaborator or Admin; version Draft only):
+
+```json
+{
+  "externalId": "tweet-0001",
+  "title": "Sample one (corrected)",
+  "text": "این یک متن فارسی اصلاح‌شده است."
+}
+```
+
+200 response (shape; `characterCount` and `textHash` are recalculated from the new text):
+
+```json
+{
+  "id": "019b1a2c-2222-7000-8000-000000000001",
+  "datasetVersionId": "019b1a2c-4444-7000-8000-000000000001",
+  "externalId": "tweet-0001",
+  "title": "Sample one (corrected)",
+  "characterCount": 34,
+  "textHash": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9",
+  "text": "این یک متن فارسی اصلاح‌شده است.",
+  "createdAtUtc": "2026-12-23T18:02:00Z"
+}
+```
+
+A successful PUT increments `ContentRevision` exactly once, even when the submitted values match the stored values. A `Published` or `Discarded` version returns 409. The request replaces all three editable fields; omitted optional fields are stored as null. The response never includes a storage key or internal path.
 
 Run validation - `POST .../versions/1/validate` (Owner, Collaborator or Admin; version Draft):
 
@@ -968,6 +999,7 @@ Schema rules:
 - `dataset_assets` has no soft-delete column. Removing a Draft asset hard-deletes its row. Assets of soft-deleted datasets keep their rows and files. Every stored object is matched to an asset row by `(StorageProvider, StorageKey)`.
 - Published and Discarded immutability is enforced by domain rules and handlers, not by a database trigger. No Phase 4 migration adds triggers, functions or stored procedures.
 - `dataset_validation_runs` stores the exact `ContentRevision` checked and a per-version `RunNumber`. Latest-run lookup is the maximum `RunNumber`; a unique index `(DatasetVersionId, RunNumber)` guards it.
+- `ExternalId` uniqueness is checked again on batch add and on document PUT inside the project lock; the partial unique index is the final guard. Document PUT modifies the existing row only. It never moves a document to another version or changes its `DatasetVersionId`.
 
 ### 11.2 Indexes and query filters
 
@@ -1010,7 +1042,7 @@ Keep all existing 204 tests unchanged and passing. Add Phase 4 tests in the exis
 
 - `Dataset`: valid create, empty/long name, description/language limits, invalid language tag, metadata update allowed only in Draft/Active and blocked in Deprecated/Archived. Every lifecycle transition in Section 5.1: Draft to Active only through first publish, Active stays Active on later publish, Deprecated only from Active with no Draft, Archive from Draft/Active/Deprecated, Archive discards a Draft, Archived rejects status/content/lifecycle changes. Forbidden transitions return errors: Draft to Deprecated, Deprecated to Active or Draft, Archived to any status, Active to Draft. No reopen domain method exists. Soft delete works from every non-deleted status, rejects a second delete, and deleted datasets reject all mutations. Version number allocation is monotonic and never decreases.
 - `DatasetVersion`: valid create, invalid number, metadata limits and URL validation, publish/discard only from Draft, Published and Discarded reject every mutation, no unpublish/reopen. `ContentRevision` increments by exactly 1 for changed metadata, added/removed docs/assets; unchanged by identical metadata, validation, publish, discard, dataset metadata or activity. A new version starts at revision 1.
-- `DatasetDocument`: required text, whitespace-only rejected, max length, exact text preservation including Persian characters and ZWNJ, SHA-256 and character count, optional ExternalId/Title limits, add/remove only in Draft. No domain operation creates a document from an asset.
+- `DatasetDocument`: required text, whitespace-only rejected, max length, exact text preservation including Persian characters and ZWNJ, SHA-256 and character count, optional ExternalId/Title limits, add/remove/update in Draft. `Update` replaces ExternalId, Title and Text, validates them and recalculates count and hash without normalizing text. It never changes DatasetVersionId. No domain operation creates a document from an asset.
 - `DatasetAsset`: required fields, hash format, size bounds, canonical content type, display filename sanitization, key pattern and no asset soft-delete flag. Published/Discarded mutation rejected; soft-deleted dataset retains asset rows.
 - `DatasetValidationRun` and issues: status derived from errors, count fields, issue cap/truncation flag, revision binding, monotonic `RunNumber` and exact code strings. The latest run is the highest `RunNumber`.
 - `DatasetAccessRules`: full matrix for Admin, Owner, Collaborator, project Reviewer, project Viewer and no-role/global non-member inputs. It receives no global Reviewer flag. Assert Viewer cannot read Draft/Discarded metadata, docs, assets or validation reports; project Reviewer reads them but has no writes; global non-member has no access; includeDeleted is Admin-only; all six project statuses for write guard; Admin can read soft-deleted with audit flag.
@@ -1024,7 +1056,7 @@ Keep all existing 204 tests unchanged and passing. Add Phase 4 tests in the exis
 - Lifecycle: deprecate Active with no draft; deprecate with draft 409; deprecate Draft/Deprecated/Archived 409; archive from Draft/Active/Deprecated discards Draft and writes VersionDiscarded plus DatasetStatusChanged; archive Discarded/Published version rows unchanged and retained; Archived rejects version/content/lifecycle writes; soft delete from any status allowed for Owner/Admin only and blocked for the other roles.
 - Versions: initial version 1; create version copies provenance from latest Published and does not copy documents or assets; no second Draft; version number increments after discard and is never reused (discard v2 then create v3); deleted/deprecated/archived dataset blocks; discard Draft; dataset metadata edit does not change version revision; validation/publish/discard do not change version revision.
 - Revision rules: changed Draft metadata +1, identical update +0 with no activity; document batch +1 once; document removal +1; asset upload commit +1; asset removal commit +1; failed batch/conflict/rollback +0.
-- Documents: batch 1..500, empty batch rejected, max text, ExternalId duplicate conflict, remove only in Draft, Published removal 409, list paging/search, get full text.
+- Documents: batch 1..500, empty batch rejected, max text, ExternalId duplicate conflict, remove only in Draft, Published/Discarded removal 409, list paging/search, get full text. PUT document works only in Draft for Admin, Owner and Collaborator; Reviewer and Viewer get 403. PUT recalculates character count and SHA-256, replaces omitted optional fields with null, bumps revision exactly once including identical values, rejects duplicate ExternalId, and writes `DocumentUpdated` activity. Published/Discarded PUT returns 409. Viewer/Reviewer cannot update.
 - Assets: upload creates metadata, canonical content type, revision bump and activity; no document rows created from CSV/JSONL/TXT asset upload; remove in Draft; Published/Discarded removal 409; storage save failure creates no row; DB re-check/commit failure calls DeleteAsync exactly once as compensation; delete failure after commit returns success and leaves orphan; key never appears in DTO/error/activity.
 - Upload inspection: asset-type extension matrix, case-insensitive extension, double extension rejected, no extension rejected, zero-byte rejected, over-limit rejected; strict UTF-8 with optional BOM, invalid UTF-8 rejected, NUL and disallowed controls rejected, tab/LF/CR allowed, JSON/JSONL start check, ZIP magic check, renamed text ZIP rejected; bytes are stored unmodified.
 - Validation: no docs error; missing source/license errors; invalid URL; duplicate text warning; citation warning; integrity mismatch; missing storage object/size mismatch; optional hash mismatch; issue cap; run history. Publish rejects no run, failed run, stale revision, zero documents; newer Failed run at same revision blocks older Passed run; rerun Passed at same revision allows publish. Publish success sets Draft dataset to Active, keeps Active for later versions, keeps validated ContentRevision unchanged, and writes correct activities.
@@ -1045,6 +1077,7 @@ Keep all existing 204 tests unchanged and passing. Add Phase 4 tests in the exis
 - Project lifecycle: submit project with an existing dataset Draft -> submit succeeds (Phase 3 unchanged), dataset writes return 409 and reads work; withdraw -> writes work again; ChangesRequested -> writes work; Approved and Archived -> writes 409 and reads work. Project soft delete -> normal routes 404, Admin nested audit with `includeDeleted=true` reads; dataset rows and files remain. Existing Phase 3 endpoints stay unchanged.
 - Versioning and validation: validate, add a document, publish -> 409; revalidate and publish -> 200. Validate Passed at revision R, make storage object missing, validate again -> Failed at R, restore object, publish without rerun -> 409 because the latest run is Failed; rerun Passed and publish -> 200. A changed metadata with identical values does not bump revision; a changed value does. Discarded version 2 then create next version -> 3, never 2. Published version update/publish/doc/asset/validation -> 409; archive/deprecate guards and forbidden transitions return 409; no reopen route exists.
 - Boundaries: upload valid `.csv`, `.jsonl` and `.txt` assets; assert asset rows exist, document count is unchanged, no document rows exist, no files are parsed, and `ContentRevision` bumped once per upload. Add documents only through JSON batch; assert assets and documents are independent.
+- Document editing: create Draft documents, then PUT one with new text, changed optional fields and Persian/ZWNJ content; assert response has recalculated `characterCount` and `textHash`, stored text is exact, revision increased once, activity has `DocumentUpdated`, and old validation is stale. PUT with identical values still increments once. PUT on Published or Discarded returns 409; Viewer and project Reviewer get 403; global non-members get 403; mismatched version/document id returns 404; duplicate ExternalId returns 409. Two concurrent PUTs to the same document serialize and both succeed with two successful commits (revision +2 total); PUT and publish serialize so either update wins then publish sees stale revision (409), or publish wins then update gets 409.
 - Raw assets and audit: multipart upload returns metadata/hash and never returns `storageKey`; download returns exact original bytes and safe headers (canonical content type, attachment, `nosniff`, `private, no-store`, RFC 5987 file name); parent/version/dataset mismatch returns 404; Draft asset is 403 to Viewer and 200 to project Reviewer; Published asset is 200 to Viewer; soft-deleted dataset asset is 404 to Owner and 200 to Admin with `includeDeleted=true`; non-admin `includeDeleted=true` is 403. Missing stored object returns 404 without path/key. Activity summaries contain no text or keys.
 - Upload restrictions over HTTP: forbidden extensions and asset types, `.pdf`, `.html`, double extension, no extension, zero-byte, invalid UTF-8, NUL/control char, invalid JSON/JSONL start, text renamed `.zip`, valid `.zip` magic, uppercase extension accepted and stored lower-case, too many file parts and empty multipart rejected. Oversized handler path returns 400 detail `File`; server body limit path returns 413. A valid ZIP is never extracted.
 - Upload failure and compensation: storage save failure creates no row and no revision; DB failure after save calls delete and leaves no orphan; failed compensation is logged and the maintenance scanner removes the old orphan after grace. Remove in Draft deletes row, bumps revision, deletes file after commit; failed post-commit delete leaves an orphan; no row points to a missing file. Scanner leaves soft-deleted dataset files untouched.
@@ -1084,7 +1117,7 @@ Run `dotnet build apps/api/ZabanLab.sln`, unit tests and PostgreSQL integration 
 
 ### 14.4 Data integrity
 
-- Upload streams compute SHA-256 and byte size. Documents store character count and SHA-256 over UTF-8 bytes. Validation recomputes document hash/count from stored text and checks stored asset existence and size; optional provider hash mismatch is reported when available. Deep re-download/re-hash of assets is not done by default.
+- Upload streams compute SHA-256 and byte size. Documents store character count and SHA-256 over UTF-8 bytes. A document PUT recomputes both values and increments `ContentRevision` exactly once. Validation recomputes document hash/count from stored text and checks stored asset existence and size; optional provider hash mismatch is reported when available. Deep re-download/re-hash of assets is not done by default.
 - `ContentRevision` increments exactly once for each committed metadata change, document change or asset change. Validation binds to `(DatasetVersionId, ContentRevision)`. Publish requires the latest run to be `Passed` with zero errors at the exact current revision, inside the same project-locked transaction as the status change. Any change after validation makes older reports stale.
 - Version numbers are allocated inside the project lock and never reused. Published and Discarded versions are immutable by domain rules and handlers; Phase 4 adds no database trigger. Validation runs are immutable snapshots with capped issues (500) and full counts.
 

@@ -100,6 +100,51 @@ defined by the DTO.
 `/api/v1/health` is a liveness probe: it does not touch PostgreSQL. `/api/v1/health/ready`
 runs the `database` check with a 3 second timeout.
 
+## Phase 4 dataset and corpus endpoints
+
+Phase 4 adds dataset, version, document, asset, validation, activity and admin audit routes.
+All require a bearer token and apply the project membership rules from the approved design.
+
+| Method | Path | Auth / state | Response |
+|--------|------|--------------|----------|
+| POST | `/api/v1/projects/{projectId}/datasets` | Admin, Owner, Collaborator; project writable | `DatasetDto` (201) |
+| GET | `/api/v1/projects/{projectId}/datasets` | Admin or project member; `includeDeleted` Admin only | `PagedResult<DatasetDto>` |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}` | Admin or project member; `includeDeleted` Admin only | `DatasetDto` |
+| PUT | `/api/v1/projects/{projectId}/datasets/{datasetId}` | Admin, Owner, Collaborator; Draft/Active dataset; project writable | `DatasetDto` |
+| DELETE | `/api/v1/projects/{projectId}/datasets/{datasetId}` | Admin, Owner; project writable; soft delete | 204 |
+| POST | `/api/v1/projects/{projectId}/datasets/{datasetId}/deprecate` | Admin, Owner; Active dataset; no Draft; project writable | `DatasetDto` |
+| POST | `/api/v1/projects/{projectId}/datasets/{datasetId}/archive` | Admin, Owner; project writable | `DatasetDto` |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions` | Admin or project member; Viewer sees Published only | `PagedResult<DatasetVersionDto>` |
+| POST | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions` | Admin, Owner, Collaborator; Draft/Active dataset; no Draft | `DatasetVersionDto` (201) |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}` | Admin or project member; Viewer Published only | `DatasetVersionDto` |
+| PUT | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}` | Admin, Owner, Collaborator; Draft version | `DatasetVersionDto` |
+| POST | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/discard` | Admin, Owner, Collaborator; Draft version | `DatasetVersionDto` |
+| POST | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/validate` | Admin, Owner, Collaborator; Draft version | `DatasetValidationRunDto` (201) |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/validation-runs` | Admin or project member; Viewer Published only | `PagedResult<DatasetValidationRunSummaryDto>` |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/validation-runs/{runId}` | Admin or project member; Viewer Published only | `DatasetValidationRunDto` |
+| POST | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/publish` | Admin, Owner; Draft version; latest Passed run at current revision | `DatasetVersionDto` |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/documents` | Admin or project member; Viewer Published only | `PagedResult<DatasetDocumentSummaryDto>` |
+| POST | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/documents` | Admin, Owner, Collaborator; Draft version; 1..500 JSON documents | `DatasetDocumentBatchResultDto` (201) |
+| PUT | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/documents/{documentId}` | Admin, Owner, Collaborator; Draft version; project writable | `DatasetDocumentDto` |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/documents/{documentId}` | Admin or project member; Viewer Published only | `DatasetDocumentDto` |
+| DELETE | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/documents/{documentId}` | Admin, Owner, Collaborator; Draft version | 204 |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/assets` | Admin or project member; Viewer Published only | `PagedResult<DatasetAssetDto>` |
+| POST | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/assets` | Admin, Owner, Collaborator; Draft version; multipart one file | `DatasetAssetDto` (201) |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/assets/{assetId}/download` | Admin or project member; Viewer Published only | file stream |
+| DELETE | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/assets/{assetId}` | Admin, Owner, Collaborator; Draft version | 204 |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/activity` | Admin or project member; `includeDeleted` Admin only | `PagedResult<DatasetActivityDto>` |
+| GET | `/api/v1/datasets/deleted` | Administrator only | `PagedResult<DeletedDatasetDto>` |
+
+Dataset document update (`PUT .../documents/{documentId}`) rules:
+
+- Allowed only on a Draft version in a writable project (`Draft`, `Active`, `ChangesRequested`).
+- Allowed roles: Owner, Collaborator and Administrator. Project Reviewer, Viewer and global non-members are rejected with 403.
+- Request body: `{ "externalId": string | null, "title": string | null, "text": string }`. The request replaces all three editable fields. Optional values are trimmed or stored as null. Text is preserved exactly as supplied.
+- The handler recalculates `CharacterCount` and the lowercase SHA-256 `TextHash` from the new UTF-8 text, validates the text and optional fields again, checks `ExternalId` uniqueness in the version, writes `DocumentUpdated` activity and increments `ContentRevision` exactly once.
+- The increment happens even when the submitted values equal the stored values. The update and increment run in the same project-locked transaction, so concurrent edits serialize safely and publish sees the new revision.
+- Published and Discarded versions are immutable. A PUT on them returns 409. Document PUT never changes `DatasetVersionId` or moves a document between versions.
+- Response is the updated `DatasetDocumentDto`, including recalculated `characterCount` and `textHash`. No storage key or internal path appears in any JSON.
+
 ## Authentication examples
 
 ```powershell
