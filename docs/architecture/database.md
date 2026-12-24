@@ -97,6 +97,20 @@ can reuse it. `DeletedByUserId` is `SET NULL` if the user is later removed.
 `project_activities` has `Id`, `ProjectId` (cascade), `ActorUserId` (`SET NULL`), `Type`
 (string), `Summary` (`varchar(500)`) and `CreatedAtUtc`. Entries are immutable.
 
+### Phase 4 dataset tables
+
+Phase 4 migration `AddDatasets` adds `datasets`, `dataset_versions`, `dataset_documents`,
+`dataset_assets`, `dataset_validation_runs`, `dataset_validation_issues` and
+`dataset_activities`. Details and indexes are in
+`docs/architecture/phase-4-dataset-management-design.md` Section 11.
+
+One FK differs from the design: `dataset_validation_runs.RunByUserId` points to `users` with
+`ON DELETE RESTRICT`, not `SET NULL`. The Domain property is a non-nullable `Guid`, so the
+EF configuration keeps the audit row and blocks physical user deletion. User deactivation
+still works. The design document lists `SET NULL`. Moving to `SET NULL` needs an approved
+migration and nullable Domain and application handling. No Phase 4 closeout change was made
+to the schema.
+
 ## Connection string
 
 Resolution order (standard .NET configuration):

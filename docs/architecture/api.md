@@ -130,10 +130,23 @@ All require a bearer token and apply the project membership rules from the appro
 | DELETE | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/documents/{documentId}` | Admin, Owner, Collaborator; Draft version | 204 |
 | GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/assets` | Admin or project member; Viewer Published only | `PagedResult<DatasetAssetDto>` |
 | POST | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/assets` | Admin, Owner, Collaborator; Draft version; multipart one file | `DatasetAssetDto` (201) |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/assets/{assetId}` | Admin or project member; Viewer Published only | `DatasetAssetDto` |
 | GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/assets/{assetId}/download` | Admin or project member; Viewer Published only | file stream |
 | DELETE | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/assets/{assetId}` | Admin, Owner, Collaborator; Draft version | 204 |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/assets/{assetId}` | Same as versioned asset metadata route | `DatasetAssetDto` |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/assets/{assetId}/download` | Same as versioned download route | file stream |
+| DELETE | `/api/v1/projects/{projectId}/datasets/{datasetId}/assets/{assetId}` | Same as versioned asset deletion route | 204 |
 | GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/activity` | Admin or project member; `includeDeleted` Admin only | `PagedResult<DatasetActivityDto>` |
 | GET | `/api/v1/datasets/deleted` | Administrator only | `PagedResult<DeletedDatasetDto>` |
+
+Short asset routes have no version segment. The server resolves the owning version of the asset
+inside the dataset. All authorization, visibility, state and response rules stay the same as
+the versioned routes. If the asset does not exist in the dataset, the request still goes
+through the existing handler, so an unauthorized caller gets 403 before any 404.
+
+Asset upload accepts only `multipart/form-data` with fields `assetType` and one `file` part.
+A request with another content type returns 415. A malformed or too-large form returns 413.
+The response never contains a storage key or a physical path.
 
 Dataset document update (`PUT .../documents/{documentId}`) rules:
 
