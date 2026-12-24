@@ -320,6 +320,12 @@ internal sealed class InMemoryDatasetAssetRepository : IDatasetAssetRepository
         Task.FromResult(Assets.FirstOrDefault(asset =>
             asset.DatasetVersionId == datasetVersionId && asset.Id == assetId));
 
+    public Task<int?> GetVersionNumberAsync(
+        Guid datasetId,
+        Guid assetId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<int?>(null);
+
     public Task<IReadOnlyList<DatasetAsset>> ListByVersionAsync(
         Guid datasetVersionId,
         CancellationToken cancellationToken = default) =>

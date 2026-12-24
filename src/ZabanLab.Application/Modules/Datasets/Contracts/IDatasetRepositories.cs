@@ -130,6 +130,11 @@ public interface IDatasetAssetRepository
         Guid assetId,
         CancellationToken cancellationToken = default);
 
+    Task<int?> GetVersionNumberAsync(
+        Guid datasetId,
+        Guid assetId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<DatasetAsset>> ListByVersionAsync(
         Guid datasetVersionId,
         CancellationToken cancellationToken = default);

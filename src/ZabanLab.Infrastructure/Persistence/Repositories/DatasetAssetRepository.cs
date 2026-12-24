@@ -21,6 +21,15 @@ public sealed class DatasetAssetRepository : IDatasetAssetRepository
             asset => asset.DatasetVersionId == datasetVersionId && asset.Id == assetId,
             cancellationToken);
 
+    public Task<int?> GetVersionNumberAsync(
+        Guid datasetId,
+        Guid assetId,
+        CancellationToken cancellationToken = default) =>
+        (from asset in _dbContext.DatasetAssets
+         join version in _dbContext.DatasetVersions on asset.DatasetVersionId equals version.Id
+         where asset.Id == assetId && version.DatasetId == datasetId
+         select (int?)version.VersionNumber).FirstOrDefaultAsync(cancellationToken);
+
     public async Task<IReadOnlyList<DatasetAsset>> ListByVersionAsync(
         Guid datasetVersionId,
         CancellationToken cancellationToken = default) =>
