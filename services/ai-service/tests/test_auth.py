@@ -64,7 +64,7 @@ def test_valid_key_returns_service_info(
         "service": "zabanlab-ai-service",
         "version": "0.1.0",
         "contractVersion": 1,
-        "pipelineVersion": "foundation",
+        "pipelineVersion": "persian_standard-1.0.0",
     }
     assert service_key not in response.text
 

@@ -10,6 +10,7 @@ from app.api.routes.health import router as health_router
 from app.api.v1.router import router as v1_router
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
+from app.nlp.pipeline import PersianNlpPipeline
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -24,7 +25,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version=resolved.service_version,
         description=(
             "Internal service-to-service Persian NLP service for ZabanLab. "
-            "Milestone 5.1 foundation only."
+            "Provides normalization, tokenization, preprocessing, statistics and "
+            "a unified processing pipeline."
         ),
         docs_url="/docs" if docs_enabled else None,
         redoc_url=None,
@@ -32,7 +34,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     app.state.settings = resolved
-    app.state.readiness_check = lambda: True
+    pipeline = PersianNlpPipeline()
+    app.state.pipeline = pipeline
+    app.state.readiness_check = pipeline.is_ready
 
     app.add_middleware(CorrelationIdMiddleware)
     register_error_handlers(app)

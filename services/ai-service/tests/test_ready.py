@@ -14,9 +14,9 @@ def test_ready_returns_ready_without_authentication(client: TestClient) -> None:
     assert response.json() == {
         "status": "ready",
         "version": "0.1.0",
-        "pipelineVersion": "foundation",
+        "pipelineVersion": "persian_standard-1.0.0",
         "contractVersion": 1,
-        "checks": {"foundation": "ok"},
+        "checks": {"pipeline": "ok"},
     }
 
 
@@ -31,7 +31,7 @@ def test_ready_returns_503_when_check_fails(
     assert response.status_code == 503
     body = response.json()
     assert body["status"] == "not_ready"
-    assert body["checks"] == {"foundation": "failed"}
+    assert body["checks"] == {"pipeline": "failed"}
 
 
 def test_ready_hides_exception_details(

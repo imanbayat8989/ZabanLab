@@ -12,6 +12,8 @@ from functools import lru_cache
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.nlp.version import PIPELINE_VERSION
+
 MIN_SERVICE_KEY_LENGTH = 32
 RELAXED_ENVIRONMENTS = frozenset({"development", "test", "testing"})
 VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
@@ -31,7 +33,7 @@ class Settings(BaseSettings):
     environment: str = Field(default="development", min_length=1, max_length=32)
     log_level: str = Field(default="INFO", min_length=1, max_length=16)
     contract_version: int = Field(default=1, ge=1)
-    pipeline_version: str = Field(default="foundation", min_length=1, max_length=64)
+    pipeline_version: str = Field(default=PIPELINE_VERSION, min_length=1, max_length=64)
 
     max_text_length: int = Field(default=100_000, ge=1, le=1_000_000)
     max_batch_items: int = Field(default=100, ge=1, le=1_000)

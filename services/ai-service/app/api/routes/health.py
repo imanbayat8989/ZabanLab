@@ -35,7 +35,7 @@ async def health(request: Request) -> HealthResponse:
     responses={503: {"model": ReadinessResponse}},
     summary="Readiness probe.",
     description=(
-        "Returns 200 when the foundation is ready to accept work and 503 otherwise. "
+        "Returns 200 when the NLP pipeline is ready to accept work and 503 otherwise. "
         "Needs no authentication and exposes no configuration values."
     ),
 )
@@ -53,7 +53,7 @@ async def ready(request: Request) -> ReadinessResponse | JSONResponse:
         version=settings.service_version,
         pipelineVersion=settings.pipeline_version,
         contractVersion=settings.contract_version,
-        checks={"foundation": "ok" if is_ready else "failed"},
+        checks={"pipeline": "ok" if is_ready else "failed"},
     )
 
     if is_ready:

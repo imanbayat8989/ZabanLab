@@ -1,8 +1,8 @@
 """Version 1 internal API router.
 
-Every route under /api/v1 requires the service Bearer key. Processing routes
-arrive in Milestone 5.2. The info route is the foundation endpoint used to
-verify the versioned contract and authentication.
+Every route under /api/v1 requires the service Bearer key. The info route
+reports the contract; NLP routes implement normalization, tokenization,
+statistics and unified processing.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request
 
 from app.api.deps import require_service_key
+from app.api.v1.routes.nlp import router as nlp_router
 from app.schemas.common import ErrorResponse, ServiceInfoResponse
 
 router = APIRouter(
@@ -41,3 +42,6 @@ async def info(request: Request) -> ServiceInfoResponse:
         contractVersion=settings.contract_version,
         pipelineVersion=settings.pipeline_version,
     )
+
+
+router.include_router(nlp_router)
