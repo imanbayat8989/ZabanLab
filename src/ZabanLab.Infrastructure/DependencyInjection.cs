@@ -44,6 +44,7 @@ public static class DependencyInjection
         AddAuthentication(services, configuration, environment);
         AddCaching(services, configuration);
         AddAiServiceClient(services, configuration);
+        AddPersianNlpClient(services, configuration, environment);
 
         services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
         services.AddSingleton<IDateTimeProvider, SystemDateTimeProvider>();
@@ -278,6 +279,48 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(Math.Max(1, options.TimeoutSeconds));
             client.DefaultRequestHeaders.Add("Accept", "application/json");
         });
+    }
+
+    internal static void AddPersianNlpClient(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        IHostEnvironment environment)
+    {
+        var aiOptions = configuration.GetSection(AiServiceOptions.SectionName).Get<AiServiceOptions>()
+            ?? new AiServiceOptions();
+
+        services.Configure<AiServiceOptions>(configuration.GetSection(AiServiceOptions.SectionName));
+
+        if (string.IsNullOrWhiteSpace(aiOptions.BaseUrl)
+            || !Uri.TryCreate(aiOptions.BaseUrl.Trim(), UriKind.Absolute, out var baseUri)
+            || (baseUri.Scheme != Uri.UriSchemeHttp && baseUri.Scheme != Uri.UriSchemeHttps))
+        {
+            throw new InvalidOperationException(
+                "AiService:BaseUrl must be an absolute http or https URL.");
+        }
+
+        if (string.IsNullOrWhiteSpace(aiOptions.ApiKey)
+            && !environment.IsDevelopment()
+            && !environment.IsEnvironment("Testing"))
+        {
+            throw new InvalidOperationException(
+                $"AiService:ApiKey is missing. Set the environment variable AiService__ApiKey " +
+                $"before starting in {environment.EnvironmentName}.");
+        }
+
+        services.AddHttpClient<IPersianNlpClient, PersianNlpClient>((serviceProvider, client) =>
+        {
+            var options = serviceProvider.GetRequiredService<IOptions<AiServiceOptions>>().Value;
+            var baseUrl = options.BaseUrl.Trim().TrimEnd('/') + "/";
+
+            client.BaseAddress = new Uri(baseUrl);
+            client.Timeout = TimeSpan.FromSeconds(Math.Max(1, options.ProcessingTimeoutSeconds));
+            client.DefaultRequestHeaders.Add("Accept", "application/json");
+        }).ConfigurePrimaryHttpMessageHandler(() =>
+            new SocketsHttpHandler
+            {
+                ConnectTimeout = TimeSpan.FromSeconds(Math.Max(1, aiOptions.ConnectTimeoutSeconds))
+            });
     }
 }
 

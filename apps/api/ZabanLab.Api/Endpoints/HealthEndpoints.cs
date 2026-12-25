@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using ZabanLab.Api.Configuration;
 using ZabanLab.Application.Common.Abstractions;
+using ZabanLab.Application.Common.Models.Ai;
 
 namespace ZabanLab.Api.Endpoints;
 
@@ -59,9 +60,42 @@ public static class HealthEndpoints
             .Produces<ReadinessResponse>(StatusCodes.Status503ServiceUnavailable)
             .AllowAnonymous();
 
+        group.MapGet("/health/ai", async (
+                IPersianNlpClient nlpClient,
+                CancellationToken cancellationToken) =>
+            {
+                var health = await nlpClient.CheckHealthAsync(cancellationToken);
+
+                var payload = new AiHealthResponse(
+                    Available: health.IsAvailable,
+                    ServiceVersion: health.ServiceVersion,
+                    PipelineVersion: health.PipelineVersion,
+                    LatencyMs: (long)(health.Latency?.TotalMilliseconds ?? 0));
+
+                return health.IsAvailable
+                    ? Results.Ok(payload)
+                    : Results.Json(payload, statusCode: StatusCodes.Status503ServiceUnavailable);
+            })
+            .WithTags("Health")
+            .WithName("GetAiHealth")
+            .WithSummary("Health of the Python AI service.")
+            .WithDescription(
+                "Calls the AI service readiness probe with a short bounded timeout. Returns 200 " +
+                "when the service is available and 503 otherwise. It exposes no API keys, base URLs " +
+                "or infrastructure details.")
+            .Produces<AiHealthResponse>(StatusCodes.Status200OK)
+            .Produces<AiHealthResponse>(StatusCodes.Status503ServiceUnavailable)
+            .AllowAnonymous();
+
         return group;
     }
 }
+
+public sealed record AiHealthResponse(
+    bool Available,
+    string? ServiceVersion,
+    string? PipelineVersion,
+    long LatencyMs);
 
 public sealed record HealthResponse(
     string Status,

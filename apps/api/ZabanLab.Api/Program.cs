@@ -204,6 +204,7 @@ var api = app
     .WithTags("ZabanLab");
 
 api.MapHealthEndpoints();
+api.MapTextAnalysisEndpoints();
 api.MapSystemEndpoints();
 api.MapAuthEndpoints();
 api.MapUserEndpoints();
