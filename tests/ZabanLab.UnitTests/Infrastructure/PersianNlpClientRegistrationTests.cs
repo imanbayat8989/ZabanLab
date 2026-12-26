@@ -34,7 +34,7 @@ public sealed class PersianNlpClientRegistrationTests
 
         Assert.IsType<PersianNlpClient>(client);
         Assert.Equal(new Uri("http://ai.test:9000/"), ((PersianNlpClient)client).HttpClient.BaseAddress);
-        Assert.Equal(TimeSpan.FromSeconds(60), ((PersianNlpClient)client).HttpClient.Timeout);
+        Assert.Equal(Timeout.InfiniteTimeSpan, ((PersianNlpClient)client).HttpClient.Timeout);
     }
 
     [Fact]

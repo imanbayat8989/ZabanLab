@@ -7,18 +7,27 @@ using ZabanLab.IntegrationTests.TestSupport;
 
 namespace ZabanLab.IntegrationTests.Endpoints;
 
-public sealed class PersianNlpRealServiceTests
+public sealed class RealServiceFactAttribute : FactAttribute
 {
-    [Fact]
-    public async Task RealPythonService_ProcessesPersianTextAndReportsHealth()
+    public RealServiceFactAttribute()
     {
         var baseUrl = Environment.GetEnvironmentVariable("ZABANLAB_AI_SERVICE_URL");
         var apiKey = Environment.GetEnvironmentVariable("ZABANLAB_AI_SERVICE_KEY");
 
         if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(apiKey))
         {
-            return;
+            Skip = "Set ZABANLAB_AI_SERVICE_URL and ZABANLAB_AI_SERVICE_KEY to run the real Python service test.";
         }
+    }
+}
+
+public sealed class PersianNlpRealServiceTests
+{
+    [RealServiceFact]
+    public async Task RealPythonService_ProcessesPersianTextAndReportsHealth()
+    {
+        var baseUrl = Environment.GetEnvironmentVariable("ZABANLAB_AI_SERVICE_URL")!;
+        var apiKey = Environment.GetEnvironmentVariable("ZABANLAB_AI_SERVICE_KEY")!;
 
         using var factory = new RealPersianNlpApiFactory(baseUrl, apiKey);
         using var client = factory.CreateClient();

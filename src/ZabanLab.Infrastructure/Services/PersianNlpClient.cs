@@ -22,6 +22,7 @@ public sealed class PersianNlpClient : IPersianNlpClient
     internal const string ContractVersion = "1";
     private const string UnavailableMessage = "The AI service is unavailable.";
     private const string InvalidResponseMessage = "The AI service returned an invalid response.";
+    private static readonly TimeSpan MaxRetryAfterDelay = TimeSpan.FromSeconds(5);
 
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
 
@@ -192,128 +193,153 @@ public sealed class PersianNlpClient : IPersianNlpClient
         ArgumentNullException.ThrowIfNull(payload);
 
         var correlationId = ResolveCorrelationId();
-        var body = JsonSerializer.SerializeToUtf8Bytes(payload, SerializerOptions);
         var maxRetries = Math.Clamp(_options.MaxRetries, 0, 5);
+        var timeoutSeconds = Math.Max(1, _options.ProcessingTimeoutSeconds);
+        var processingTimeout = TimeSpan.FromSeconds(timeoutSeconds);
 
-        for (var attempt = 0; ; attempt++)
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var deadline = Stopwatch.StartNew();
+        timeoutCts.CancelAfter(processingTimeout);
+        var processingToken = timeoutCts.Token;
+
+        try
         {
-            using var request = CreateRequest(method, relativeUri, correlationId);
-            request.Content = new ByteArrayContent(body);
-            request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json")
+            var body = JsonSerializer.SerializeToUtf8Bytes(payload, SerializerOptions);
+
+            for (var attempt = 0; ; attempt++)
             {
-                CharSet = "utf-8"
-            };
+                processingToken.ThrowIfCancellationRequested();
 
-            try
-            {
-                using var response = await _httpClient.SendAsync(
-                        request,
-                        HttpCompletionOption.ResponseHeadersRead,
-                        cancellationToken)
-                    .ConfigureAwait(false);
-
-                if (response.IsSuccessStatusCode)
+                using var request = CreateRequest(method, relativeUri, correlationId);
+                request.Content = new ByteArrayContent(body);
+                request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json")
                 {
-                    TResponse? result;
-                    try
-                    {
-                        result = await response.Content
-                            .ReadFromJsonAsync<TResponse>(SerializerOptions, cancellationToken)
-                            .ConfigureAwait(false);
-                    }
-                    catch (JsonException exception)
-                    {
-                        _logger.LogWarning(
-                            exception,
-                            "AI service returned invalid JSON for {Path}. CorrelationId: {CorrelationId}",
-                            relativeUri,
-                            correlationId);
-                        throw new ExternalServiceException(InvalidResponseMessage);
-                    }
-                    catch (NotSupportedException exception)
-                    {
-                        _logger.LogWarning(
-                            exception,
-                            "AI service returned an unsupported response for {Path}. CorrelationId: {CorrelationId}",
-                            relativeUri,
-                            correlationId);
-                        throw new ExternalServiceException(InvalidResponseMessage);
-                    }
+                    CharSet = "utf-8"
+                };
 
-                    if (result is null || !validate(result))
-                    {
-                        _logger.LogWarning(
-                            "AI service returned an invalid response contract for {Path}. CorrelationId: {CorrelationId}",
-                            relativeUri,
-                            correlationId);
-                        throw new ExternalServiceException(InvalidResponseMessage);
-                    }
-
-                    return result;
-                }
-
-                var retryable = IsRetryableStatus(response.StatusCode);
-                if (retryable && attempt < maxRetries)
+                try
                 {
-                    var delay = GetRetryDelay(response, attempt);
+                    using var response = await _httpClient.SendAsync(
+                            request,
+                            HttpCompletionOption.ResponseHeadersRead,
+                            processingToken)
+                        .ConfigureAwait(false);
+
+                    if (response.IsSuccessStatusCode)
+                    {
+                        TResponse? result;
+                        try
+                        {
+                            result = await response.Content
+                                .ReadFromJsonAsync<TResponse>(SerializerOptions, processingToken)
+                                .ConfigureAwait(false);
+                        }
+                        catch (JsonException exception)
+                        {
+                            _logger.LogWarning(
+                                exception,
+                                "AI service returned invalid JSON for {Path}. CorrelationId: {CorrelationId}",
+                                relativeUri,
+                                correlationId);
+                            throw new ExternalServiceException(InvalidResponseMessage);
+                        }
+                        catch (NotSupportedException exception)
+                        {
+                            _logger.LogWarning(
+                                exception,
+                                "AI service returned an unsupported response for {Path}. CorrelationId: {CorrelationId}",
+                                relativeUri,
+                                correlationId);
+                            throw new ExternalServiceException(InvalidResponseMessage);
+                        }
+
+                        processingToken.ThrowIfCancellationRequested();
+
+                        if (result is null || !validate(result))
+                        {
+                            _logger.LogWarning(
+                                "AI service returned an invalid response contract for {Path}. CorrelationId: {CorrelationId}",
+                                relativeUri,
+                                correlationId);
+                            throw new ExternalServiceException(InvalidResponseMessage);
+                        }
+
+                        processingToken.ThrowIfCancellationRequested();
+                        return result;
+                    }
+
+                    if (IsRetryableStatus(response.StatusCode)
+                        && attempt < maxRetries
+                        && TryGetRetryDelay(
+                            response,
+                            attempt,
+                            processingTimeout - deadline.Elapsed,
+                            out var delay))
+                    {
+                        _logger.LogWarning(
+                            "AI service returned {StatusCode} for {Path}; retrying attempt {Attempt}/{MaxAttempts}. CorrelationId: {CorrelationId}",
+                            (int)response.StatusCode,
+                            relativeUri,
+                            attempt + 2,
+                            maxRetries + 1,
+                            correlationId);
+
+                        await Task.Delay(delay, processingToken).ConfigureAwait(false);
+                        continue;
+                    }
+
                     _logger.LogWarning(
-                        "AI service returned {StatusCode} for {Path}; retrying attempt {Attempt}/{MaxAttempts}. CorrelationId: {CorrelationId}",
+                        "AI service returned {StatusCode} for {Path}. CorrelationId: {CorrelationId}",
                         (int)response.StatusCode,
                         relativeUri,
-                        attempt + 2,
-                        maxRetries + 1,
                         correlationId);
-
-                    await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
-                    continue;
+                    throw new ExternalServiceException(UnavailableMessage);
                 }
-
-                _logger.LogWarning(
-                    "AI service returned {StatusCode} for {Path}. CorrelationId: {CorrelationId}",
-                    (int)response.StatusCode,
-                    relativeUri,
-                    correlationId);
-                throw new ExternalServiceException(UnavailableMessage);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (OperationCanceledException exception)
-            {
-                _logger.LogWarning(
-                    exception,
-                    "AI service request timed out for {Path}. CorrelationId: {CorrelationId}",
-                    relativeUri,
-                    correlationId);
-                throw new ExternalServiceException(UnavailableMessage);
-            }
-            catch (HttpRequestException exception)
-            {
-                if (attempt < maxRetries)
+                catch (HttpRequestException exception)
                 {
-                    var delay = TimeSpan.FromMilliseconds(
-                        Math.Max(1, _options.RetryBaseDelayMilliseconds) *
-                        (int)Math.Pow(2, attempt));
+                    cancellationToken.ThrowIfCancellationRequested();
+                    processingToken.ThrowIfCancellationRequested();
+
+                    if (attempt < maxRetries
+                        && TryGetRetryDelay(
+                            attempt,
+                            processingTimeout - deadline.Elapsed,
+                            out var delay))
+                    {
+                        _logger.LogWarning(
+                            exception,
+                            "AI service request failed for {Path}; retrying attempt {Attempt}/{MaxAttempts}. CorrelationId: {CorrelationId}",
+                            relativeUri,
+                            attempt + 2,
+                            maxRetries + 1,
+                            correlationId);
+
+                        await Task.Delay(delay, processingToken).ConfigureAwait(false);
+                        continue;
+                    }
+
                     _logger.LogWarning(
                         exception,
-                        "AI service request failed for {Path}; retrying attempt {Attempt}/{MaxAttempts}. CorrelationId: {CorrelationId}",
+                        "AI service request failed for {Path}. CorrelationId: {CorrelationId}",
                         relativeUri,
-                        attempt + 2,
-                        maxRetries + 1,
                         correlationId);
-
-                    await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
-                    continue;
+                    throw new ExternalServiceException(UnavailableMessage);
                 }
-
-                _logger.LogWarning(
-                    exception,
-                    "AI service request failed for {Path}. CorrelationId: {CorrelationId}",
-                    relativeUri,
-                    correlationId);
-                throw new ExternalServiceException(UnavailableMessage);
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException exception)
+        {
+            _logger.LogWarning(
+                exception,
+                "AI service request timed out after {TimeoutSeconds}s for {Path}. CorrelationId: {CorrelationId}",
+                timeoutSeconds,
+                relativeUri,
+                correlationId);
+            throw new ExternalServiceException(UnavailableMessage);
         }
     }
 
@@ -360,28 +386,70 @@ public sealed class PersianNlpClient : IPersianNlpClient
     }
 
     private static bool IsRetryableStatus(HttpStatusCode statusCode) =>
-        statusCode == HttpStatusCode.RequestTimeout
-        || statusCode == HttpStatusCode.TooManyRequests
-        || (int)statusCode >= 500;
+        statusCode is HttpStatusCode.RequestTimeout
+            or HttpStatusCode.TooManyRequests
+            or HttpStatusCode.InternalServerError
+            or HttpStatusCode.BadGateway
+            or HttpStatusCode.ServiceUnavailable
+            or HttpStatusCode.GatewayTimeout;
+
+    private bool TryGetRetryDelay(
+        HttpResponseMessage response,
+        int attempt,
+        TimeSpan remaining,
+        out TimeSpan delay)
+    {
+        if (remaining <= TimeSpan.Zero)
+        {
+            delay = TimeSpan.Zero;
+            return false;
+        }
+
+        delay = GetRetryDelay(response, attempt);
+        return delay < remaining;
+    }
+
+    private bool TryGetRetryDelay(
+        int attempt,
+        TimeSpan remaining,
+        out TimeSpan delay)
+    {
+        if (remaining <= TimeSpan.Zero)
+        {
+            delay = TimeSpan.Zero;
+            return false;
+        }
+
+        delay = GetRetryDelay(attempt);
+        return delay < remaining;
+    }
 
     private TimeSpan GetRetryDelay(HttpResponseMessage response, int attempt)
     {
         if (response.Headers.RetryAfter is { } retryAfter)
         {
-            TimeSpan? delay = retryAfter.Delta;
-            if (delay is null && retryAfter.Date is { } date)
+            TimeSpan? headerDelay = retryAfter.Delta;
+            if (headerDelay is null && retryAfter.Date is { } date)
             {
-                delay = date - DateTimeOffset.UtcNow;
+                headerDelay = date - DateTimeOffset.UtcNow;
             }
 
-            if (delay is { } value && value > TimeSpan.Zero)
+            if (headerDelay is { } value)
             {
-                return value > TimeSpan.FromSeconds(5)
-                    ? TimeSpan.FromSeconds(5)
-                    : value;
+                if (value <= TimeSpan.Zero)
+                {
+                    return TimeSpan.Zero;
+                }
+
+                return value > MaxRetryAfterDelay ? MaxRetryAfterDelay : value;
             }
         }
 
+        return GetRetryDelay(attempt);
+    }
+
+    private TimeSpan GetRetryDelay(int attempt)
+    {
         var baseMilliseconds = Math.Max(1, _options.RetryBaseDelayMilliseconds);
         var milliseconds = baseMilliseconds * (int)Math.Pow(2, attempt) + Random.Shared.Next(0, 25);
         return TimeSpan.FromMilliseconds(milliseconds);

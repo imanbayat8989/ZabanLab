@@ -314,7 +314,8 @@ public static class DependencyInjection
             var baseUrl = options.BaseUrl.Trim().TrimEnd('/') + "/";
 
             client.BaseAddress = new Uri(baseUrl);
-            client.Timeout = TimeSpan.FromSeconds(Math.Max(1, options.ProcessingTimeoutSeconds));
+            // Processing and health deadlines are enforced per operation with linked CTS.
+            client.Timeout = Timeout.InfiniteTimeSpan;
             client.DefaultRequestHeaders.Add("Accept", "application/json");
         }).ConfigurePrimaryHttpMessageHandler(() =>
             new SocketsHttpHandler

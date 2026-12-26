@@ -190,6 +190,8 @@ public sealed class PersianNlpClientTests
     [InlineData(HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.NotFound)]
     [InlineData(HttpStatusCode.RequestEntityTooLarge)]
+    [InlineData(HttpStatusCode.NotImplemented)]
+    [InlineData(HttpStatusCode.HttpVersionNotSupported)]
     [InlineData(HttpStatusCode.UnprocessableEntity)]
     public async Task DoesNotRetry_PermanentFailures(HttpStatusCode statusCode)
     {
@@ -258,19 +260,46 @@ public sealed class PersianNlpClientTests
     }
 
     [Fact]
-    public async Task Timeout_ReturnsExternalServiceException()
+    public async Task OverallProcessingTimeout_ReturnsExternalServiceExceptionWithinDeadline()
     {
         var handler = new StubHandler(async (_, cancellationToken) =>
         {
-            await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             return JsonResponse(SampleJson.Normalize());
         });
-        var (client, _) = CreateClient(handler, timeout: TimeSpan.FromMilliseconds(100));
+        var (client, _) = CreateClient(
+            handler,
+            options: CreateOptions(processingTimeoutSeconds: 1));
 
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var exception = await Assert.ThrowsAsync<ExternalServiceException>(
             () => client.NormalizeAsync(new PersianTextRequest("سلام")));
+        stopwatch.Stop();
 
         Assert.Equal("The AI service is unavailable.", exception.Message);
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(3));
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task StalledResponseBody_TimesOutAtOverallDeadline()
+    {
+        var handler = new StubHandler((_, _) => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new StallingStream())
+            }));
+        var (client, _) = CreateClient(
+            handler,
+            options: CreateOptions(processingTimeoutSeconds: 1));
+
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var exception = await Assert.ThrowsAsync<ExternalServiceException>(
+            () => client.NormalizeAsync(new PersianTextRequest("سلام")));
+        stopwatch.Stop();
+
+        Assert.Equal("The AI service is unavailable.", exception.Message);
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(3));
         Assert.Single(handler.Requests);
     }
 
@@ -279,7 +308,7 @@ public sealed class PersianNlpClientTests
     {
         var handler = new StubHandler(async (_, cancellationToken) =>
         {
-            await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             return JsonResponse(SampleJson.Normalize());
         });
         var (client, _) = CreateClient(handler);
@@ -287,6 +316,60 @@ public sealed class PersianNlpClientTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => client.NormalizeAsync(new PersianTextRequest("سلام"), cancellation.Token));
+    }
+
+    [Fact]
+    public async Task ConcurrentRequests_DoNotShareCancellationState()
+    {
+        var handler = new SwitchingHandler(async (request, cancellationToken) =>
+        {
+            var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            if (body.Contains("slow", StringComparison.Ordinal))
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            }
+
+            return JsonResponse(SampleJson.Normalize());
+        });
+        var (client, _) = CreateClient(
+            handler,
+            options: CreateOptions(processingTimeoutSeconds: 1));
+
+        using var cancellation = new CancellationTokenSource();
+        var slowTask = client.NormalizeAsync(
+            new PersianTextRequest("slow"),
+            cancellation.Token);
+        var fastTask = client.NormalizeAsync(new PersianTextRequest("fast"));
+
+        var fastResult = await fastTask.WaitAsync(TimeSpan.FromSeconds(2));
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => slowTask);
+        Assert.Equal("کتاب‌های من ۱۲۳ تا است.", fastResult.NormalizedText);
+        Assert.Equal(2, handler.Requests);
+    }
+
+    [Fact]
+    public async Task RetryAfterDelay_DoesNotExtendPastOverallDeadline()
+    {
+        var handler = new StubHandler(async (_, _) =>
+        {
+            var response = JsonResponse("{}", HttpStatusCode.TooManyRequests);
+            response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(10));
+            return response;
+        });
+        var (client, _) = CreateClient(
+            handler,
+            options: CreateOptions(processingTimeoutSeconds: 1, maxRetries: 5));
+
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var exception = await Assert.ThrowsAsync<ExternalServiceException>(
+            () => client.NormalizeAsync(new PersianTextRequest("سلام")));
+        stopwatch.Stop();
+
+        Assert.Equal("The AI service is unavailable.", exception.Message);
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(3));
+        Assert.Single(handler.Requests);
     }
 
     [Fact]
@@ -364,8 +447,7 @@ public sealed class PersianNlpClientTests
                 HealthTimeoutSeconds = 1,
                 MaxRetries = 2,
                 RetryBaseDelayMilliseconds = 1
-            },
-            timeout: TimeSpan.FromSeconds(30));
+            });
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var health = await client.CheckHealthAsync();
@@ -391,16 +473,28 @@ public sealed class PersianNlpClientTests
             () => client.CheckHealthAsync(cancellation.Token));
     }
 
+    private static AiServiceOptions CreateOptions(
+        int processingTimeoutSeconds = 5,
+        int maxRetries = 2) =>
+        new()
+        {
+            BaseUrl = "http://ai.test",
+            ApiKey = ServiceKey,
+            ProcessingTimeoutSeconds = processingTimeoutSeconds,
+            MaxRetries = maxRetries,
+            RetryBaseDelayMilliseconds = 1,
+            HealthTimeoutSeconds = 1
+        };
+
     private static (PersianNlpClient Client, HttpContextAccessor Accessor) CreateClient(
-        StubHandler handler,
+        HttpMessageHandler handler,
         AiServiceOptions? options = null,
-        string? traceId = CorrelationId,
-        TimeSpan? timeout = null)
+        string? traceId = CorrelationId)
     {
         var httpClient = new HttpClient(handler)
         {
             BaseAddress = new Uri("http://ai.test/"),
-            Timeout = timeout ?? TimeSpan.FromSeconds(5)
+            Timeout = Timeout.InfiniteTimeSpan
         };
 
         var accessor = new HttpContextAccessor();
@@ -411,14 +505,7 @@ public sealed class PersianNlpClientTests
 
         var client = new PersianNlpClient(
             httpClient,
-            Options.Create(options ?? new AiServiceOptions
-            {
-                BaseUrl = "http://ai.test",
-                ApiKey = ServiceKey,
-                MaxRetries = 2,
-                RetryBaseDelayMilliseconds = 1,
-                HealthTimeoutSeconds = 1
-            }),
+            Options.Create(options ?? CreateOptions()),
             NullLogger<PersianNlpClient>.Instance,
             accessor);
 
@@ -440,6 +527,75 @@ public sealed class PersianNlpClientTests
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json")
         });
+
+    private sealed class SwitchingHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> _handler;
+        private int _requests;
+
+        public SwitchingHandler(
+            Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler)
+        {
+            _handler = handler;
+        }
+
+        public int Requests => Volatile.Read(ref _requests);
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _requests);
+            return _handler(request, cancellationToken);
+        }
+    }
+
+    private sealed class StallingStream : Stream
+    {
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) =>
+            throw new NotSupportedException();
+
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return 0;
+        }
+
+        public override Task<int> ReadAsync(
+            byte[] buffer,
+            int offset,
+            int count,
+            CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override long Seek(long offset, SeekOrigin origin) =>
+            throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) =>
+            throw new NotSupportedException();
+    }
 
     private sealed class StubHandler : HttpMessageHandler
     {
