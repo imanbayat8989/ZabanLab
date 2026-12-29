@@ -16,6 +16,16 @@ public static class DatasetAccessRules
         status is ProjectStatus.Draft or ProjectStatus.Active or ProjectStatus.ChangesRequested;
 
     /// <summary>
+    /// Analysis of a Published version is allowed for editable project states and for
+    /// Archived projects because it is read-only with respect to dataset content.
+    /// UnderReview and Approved freeze project writes until the review cycle ends.
+    /// Soft-deleted projects never permit new analysis runs.
+    /// </summary>
+    public static bool CanCreateAnalysisInProjectStatus(ProjectStatus status) =>
+        Enum.IsDefined(status) &&
+        status is ProjectStatus.Draft or ProjectStatus.Active or ProjectStatus.ChangesRequested or ProjectStatus.Archived;
+
+    /// <summary>
     /// Published versions are readable by every project member. Draft and Discarded
     /// versions are readable only by Owner, Collaborator, project Reviewer and Admin.
     /// </summary>
@@ -108,7 +118,8 @@ public static class DatasetAccessRules
             DatasetOperation.PublishVersion or
             DatasetOperation.DeprecateDataset or
             DatasetOperation.ArchiveDataset or
-            DatasetOperation.DeleteDataset;
+            DatasetOperation.DeleteDataset or
+            DatasetOperation.CreateAnalysis;
 
     private static bool IsCollaboratorOperation(DatasetOperation operation) =>
         IsReadOperation(operation) ||
@@ -123,7 +134,8 @@ public static class DatasetAccessRules
             DatasetOperation.UploadAsset or
             DatasetOperation.RemoveAsset or
             DatasetOperation.RunValidation or
-            DatasetOperation.DiscardVersion;
+            DatasetOperation.DiscardVersion or
+            DatasetOperation.CreateAnalysis;
 
     private static bool IsReadOperation(DatasetOperation operation) =>
         operation is
@@ -136,7 +148,8 @@ public static class DatasetAccessRules
             DatasetOperation.ViewDraftDocuments or
             DatasetOperation.ViewPublishedDocuments or
             DatasetOperation.ViewDraftAssets or
-            DatasetOperation.ViewPublishedAssets;
+            DatasetOperation.ViewPublishedAssets or
+            DatasetOperation.ViewAnalysis;
 
     private static bool IsViewerOperation(DatasetOperation operation) =>
         operation is
@@ -145,5 +158,6 @@ public static class DatasetAccessRules
             DatasetOperation.ViewPublishedVersion or
             DatasetOperation.ViewPublishedValidation or
             DatasetOperation.ViewPublishedDocuments or
-            DatasetOperation.ViewPublishedAssets;
+            DatasetOperation.ViewPublishedAssets or
+            DatasetOperation.ViewAnalysis;
 }

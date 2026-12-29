@@ -30,5 +30,7 @@ public enum DatasetOperation
     PublishVersion = 22,
     DeprecateDataset = 23,
     ArchiveDataset = 24,
-    DeleteDataset = 25
+    DeleteDataset = 25,
+    CreateAnalysis = 26,
+    ViewAnalysis = 27
 }

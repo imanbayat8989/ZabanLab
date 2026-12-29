@@ -65,6 +65,12 @@ public sealed class ZabanLabDbContext : IdentityDbContext<ApplicationUser, Appli
 
     public DbSet<DatasetActivity> DatasetActivities => Set<DatasetActivity>();
 
+    public DbSet<AnalysisRun> AnalysisRuns => Set<AnalysisRun>();
+
+    public DbSet<AnalysisDocumentResult> AnalysisDocumentResults => Set<AnalysisDocumentResult>();
+
+    public DbSet<AnalysisRunInputDocument> AnalysisRunInputs => Set<AnalysisRunInputDocument>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);

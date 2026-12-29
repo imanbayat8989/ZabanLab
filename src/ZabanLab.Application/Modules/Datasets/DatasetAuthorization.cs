@@ -132,6 +132,20 @@ internal static class DatasetAuthorization
         }
     }
 
+    public static void EnsureProjectAllowsAnalysis(ResearchProject project)
+    {
+        if (project.IsDeleted)
+        {
+            throw new NotFoundException("Research project", project.Id);
+        }
+
+        if (!DatasetAccessRules.CanCreateAnalysisInProjectStatus(project.Status))
+        {
+            throw new ConflictException(
+                $"Analysis runs cannot be created while the project is in status {project.Status}.");
+        }
+    }
+
     public static void EnsureDatasetContentWritable(Dataset dataset)
     {
         if (dataset.IsDeleted)

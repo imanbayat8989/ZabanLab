@@ -221,6 +221,45 @@ After a schema change, also update the Fluent API configuration in
 Both return JSON described by `AiServiceModels.cs`. Point `AiService__BaseUrl` at the Python
 service when it exists. No inference runs in this repository.
 
+### Analysis worker (Phase 5.4)
+
+The `AnalysisWorker` hosted service processes `Pending` analysis runs from PostgreSQL in
+the API process. It is enabled by default in `appsettings.json` and disabled in
+`appsettings.Testing.json`. Configuration keys (environment variables use `__`):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `AnalysisWorker__Enabled` | `true` in API appsettings, `false` in Testing | Start the in-process worker |
+| `AnalysisWorker__PollIntervalMilliseconds` | `1000` | Idle poll delay; minimum 10 ms |
+| `AnalysisWorker__LeaseSeconds` | `180` | Lease length; when enabled it must be greater than `AiService__ProcessingTimeoutSeconds` plus a 5-second safety margin (startup validation fails fast otherwise) |
+| `AnalysisWorker__ChunkSize` | `20` | Documents loaded and processed per page (1 to 100) |
+| `AnalysisWorker__WorkerId` | generated per process | Stable `LockedBy` name for logs and leases |
+
+Each lease-sensitive repository operation locks the `analysis_runs` row, checks PostgreSQL time, and requires `Status=Processing`, the matching `LockedBy`, and an unexpired `LockedUntilUtc` in one short transaction. The processor persists all six Python metadata fields on the first response and validates later/reclaimed responses against them; the input snapshot table is validated before processing and before completion. Result rows are authoritative for counters, so retries may move a document between `Failed` and `Completed` without duplicates.
+
+The worker uses the existing `IPersianNlpClient.ProcessAsync` per document and needs the
+Phase 5 AI service settings (`AiService__BaseUrl` and `AiService__ApiKey` plus optional
+`AiService__*` timeouts) for real processing. Without a reachable Python service, runs are
+marked `Failed` with `analysis.external_service_failed` and the safe message `The AI service
+is unavailable.`; earlier completed document results remain readable. Start a new run after
+the service recovers.
+
+Local tests need no live Python service:
+
+- `dotnet test tests/ZabanLab.UnitTests/ZabanLab.UnitTests.csproj` covers domain rules, handlers,
+  configuration canonicalization and `AnalysisRunProcessor` with an in-memory NLP client.
+- `dotnet test tests/ZabanLab.IntegrationTests/ZabanLab.IntegrationTests.csproj` uses the
+  PostgreSQL test database (`zabanlab_tests`, migrated automatically).
+  `AnalysisRunRepositoryIntegrationTests` tests real PostgreSQL row-lock lease ownership,
+  stale-worker rejection, concurrent claims, persisted metadata recovery, result-status
+  transitions, input snapshot mismatches and unique constraints directly. `AnalysisRunEndpointTests` uses
+  `AnalysisPostgresApiFactory` with the worker enabled and `FakeAnalysisWorkerNlpClient`, so
+  create/worker/result flows run end to end without Python. The real-service test stays
+  skipped unless its environment variables are set.
+
+Apply the migration to a development database with `database update` (Section 9). The test
+database is migrated by the test factory.
+
 ## 11. Troubleshooting
 
 | Symptom                                        | Cause and fix                                                             |

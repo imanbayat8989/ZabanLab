@@ -16,7 +16,7 @@ namespace ZabanLab.IntegrationTests;
 /// (transactions, unique indexes, compare-and-set rotation) is tested for real.
 /// The database is a dedicated test database, never the development or production one.
 /// </summary>
-public sealed class PostgresApiFactory : WebApplicationFactory<Program>
+public class PostgresApiFactory : WebApplicationFactory<Program>
 {
     private static readonly object InitializationLock = new();
     private static bool _initialized;
@@ -48,7 +48,7 @@ public sealed class PostgresApiFactory : WebApplicationFactory<Program>
     {
         base.Dispose(disposing);
 
-        if (disposing && Directory.Exists(StorageRootPath))
+        if (disposing && GetType() == typeof(PostgresApiFactory) && Directory.Exists(StorageRootPath))
         {
             try
             {

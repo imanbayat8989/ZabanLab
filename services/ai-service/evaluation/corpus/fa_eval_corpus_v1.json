@@ -1,0 +1,140 @@
+{
+  "corpusVersion": "1.0.0",
+  "name": "ZabanLab Persian NLP evaluation corpus",
+  "description": "Small, finite evaluation corpus for the deterministic Persian NLP pipeline. Every expected value was verified by inspecting the pipeline output and the documented normalization and tokenization rules.",
+  "license": "CC0-1.0",
+  "source": "Original examples authored for ZabanLab Phase 5.5. No external or copyrighted corpus was copied.",
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-12-28",
+      "change": "Initial corpus covering twelve required categories."
+    }
+  ],
+  "cases": [
+    {
+      "id": "standard-01",
+      "category": "standard",
+      "text": "سلام دنیا",
+      "expectedNormalized": "سلام دنیا",
+      "expectedTokens": ["سلام", "دنیا"],
+      "expectedTokenTypes": ["word", "word"]
+    },
+    {
+      "id": "zwnj-01",
+      "category": "zwnj",
+      "text": "می\u200cروم",
+      "expectedNormalized": "می\u200cروم",
+      "expectedTokens": ["می\u200cروم"],
+      "expectedTokenTypes": ["word"]
+    },
+    {
+      "id": "arabic-yeh-kaf-01",
+      "category": "arabic_yeh_kaf",
+      "text": "كتاب علي",
+      "expectedNormalized": "کتاب علی",
+      "expectedTokens": ["کتاب", "علی"],
+      "expectedTokenTypes": ["word", "word"]
+    },
+    {
+      "id": "mixed-persian-english-01",
+      "category": "mixed_persian_english",
+      "text": "سلام Hello world",
+      "expectedNormalized": "سلام Hello world",
+      "expectedTokens": ["سلام", "Hello", "world"],
+      "expectedTokenTypes": ["word", "word", "word"]
+    },
+    {
+      "id": "finglish-01",
+      "category": "finglish",
+      "text": "man khoobam",
+      "expectedNormalized": "man khoobam",
+      "expectedTokens": ["man", "khoobam"],
+      "expectedTokenTypes": ["word", "word"]
+    },
+    {
+      "id": "digits-01",
+      "category": "digits",
+      "text": "سلام 123 ۱۲۳",
+      "expectedNormalized": "سلام 123 ۱۲۳",
+      "expectedTokens": ["سلام", "123", "۱۲۳"],
+      "expectedTokenTypes": ["word", "number", "number"],
+      "expectedDigitCount": 6
+    },
+    {
+      "id": "url-email-01",
+      "category": "url_email",
+      "text": "ببین https://example.com/a و test@example.com",
+      "expectedNormalized": "ببین https://example.com/a و test@example.com",
+      "expectedTokens": ["ببین", "https://example.com/a", "و", "test@example.com"],
+      "expectedTokenTypes": ["word", "url", "word", "email"],
+      "expectedPreservedTokens": [
+        {"text": "https://example.com/a", "type": "url"},
+        {"text": "test@example.com", "type": "email"}
+      ]
+    },
+    {
+      "id": "punctuation-01",
+      "category": "punctuation",
+      "text": "سلام، دنیا!",
+      "expectedNormalized": "سلام، دنیا!",
+      "expectedTokens": ["سلام", "،", "دنیا", "!"],
+      "expectedTokenTypes": ["word", "punctuation", "word", "punctuation"]
+    },
+    {
+      "id": "emoji-01",
+      "category": "emoji",
+      "text": "سلام 😀",
+      "expectedNormalized": "سلام 😀",
+      "expectedTokens": ["سلام", "😀"],
+      "expectedTokenTypes": ["word", "emoji"]
+    },
+    {
+      "id": "diacritics-tatweel-01",
+      "category": "diacritics_tatweel",
+      "text": "کِتاب کشـی",
+      "expectedNormalized": "کِتاب کشـی",
+      "expectedTokens": ["کِتاب", "کشـی"],
+      "expectedTokenTypes": ["word", "word"]
+    },
+    {
+      "id": "diacritics-tatweel-options-01",
+      "category": "diacritics_tatweel",
+      "text": "\u06A9\u0650\u062A\u0627\u0628 \u0643\u0634\u0640\u064A ABC \u06F1\u06F2\u06F3",
+      "options": {
+        "removeDiacritics": true,
+        "removeTatweel": true,
+        "digitPolicy": "latin",
+        "lowercaseEnglish": true
+      },
+      "expectedNormalized": "کتاب کشی abc 123",
+      "expectedTokens": ["کتاب", "کشی", "abc", "123"],
+      "expectedTokenTypes": ["word", "word", "word", "number"],
+      "expectedDigitCount": 3
+    },
+    {
+      "id": "empty-01",
+      "category": "empty_whitespace",
+      "text": "",
+      "expectedNormalized": "",
+      "expectedTokens": [],
+      "expectedTokenTypes": []
+    },
+    {
+      "id": "whitespace-01",
+      "category": "empty_whitespace",
+      "text": " \t\n ",
+      "expectedNormalized": "",
+      "expectedTokens": [],
+      "expectedTokenTypes": []
+    },
+    {
+      "id": "repeated-stopwords-01",
+      "category": "repeated_stopwords",
+      "text": "سلام سلام بر ایران",
+      "expectedNormalized": "سلام سلام بر ایران",
+      "expectedTokens": ["سلام", "سلام", "بر", "ایران"],
+      "expectedTokenTypes": ["word", "word", "word", "word"]
+    }
+  ]
+}

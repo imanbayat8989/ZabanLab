@@ -960,6 +960,302 @@ namespace ZabanLab.Infrastructure.Persistence.Migrations
                     b.ToTable("research_projects", (string)null);
                 });
 
+            modelBuilder.Entity("ZabanLab.Domain.Modules.TextAnalysis.AnalysisDocumentResult", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AnalysisRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double?>("AverageWordLength")
+                        .HasColumnType("double precision");
+
+                    b.Property<Guid>("DatasetDocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DigitCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DocumentOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EmailTokenCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EmojiTokenCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ExternalId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("HashtagTokenCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("LineCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MentionTokenCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("NormalizedCharacterCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("NormalizedCharacterCountWithoutWhitespace")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("NormalizedUtf8ByteCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("NumberTokenCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PunctuationTokenCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RawCharacterCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RawCharacterCountWithoutWhitespace")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RawUtf8ByteCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SentenceCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("SymbolTokenCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TextHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("TokenCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UniqueTokenCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UniqueWordCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UrlTokenCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("WordTokenCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ZwnjCount")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AnalysisRunId", "DatasetDocumentId")
+                        .IsUnique();
+
+                    b.HasIndex("AnalysisRunId", "DocumentOrder")
+                        .IsUnique();
+
+                    b.ToTable("analysis_document_results", (string)null);
+                });
+
+            modelBuilder.Entity("ZabanLab.Domain.Modules.TextAnalysis.AnalysisRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AnalysisType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<int>("AttemptCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTimeOffset?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ConfigurationHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ConfigurationSnapshot")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<int>("ContentRevision")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid>("DatasetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DatasetVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DatasetVersionNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("FailedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("FailedCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("InputCount")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("LeaseGeneration")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
+
+                    b.Property<string>("LockedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset?>("LockedUntilUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("OutputSummary")
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("PipelineVersion")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<int>("ProcessedCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PythonConfigurationHash")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<Guid?>("RequestedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ServiceVersion")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTimeOffset?>("StartedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("SummarySchemaVersion")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("TokenizerAdapterVersion")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("TokenizerImplementation")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("TokenizerVersion")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DatasetId");
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("RequestedByUserId");
+
+                    b.HasIndex("DatasetVersionId", "CreatedAtUtc");
+
+                    b.HasIndex("DatasetVersionId", "AnalysisType", "ConfigurationHash")
+                        .IsUnique()
+                        .HasDatabaseName("IX_analysis_runs_ActiveVersionConfiguration")
+                        .HasFilter("\"Status\" IN ('Pending', 'Processing')");
+
+                    b.HasIndex("Status", "LockedUntilUtc", "CreatedAtUtc");
+
+                    b.ToTable("analysis_runs", (string)null);
+                });
+
+            modelBuilder.Entity("ZabanLab.Domain.Modules.TextAnalysis.AnalysisRunInputDocument", b =>
+                {
+                    b.Property<Guid>("AnalysisRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DocumentOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("DatasetDocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TextHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("AnalysisRunId", "DocumentOrder");
+
+                    b.HasIndex("AnalysisRunId", "DatasetDocumentId")
+                        .IsUnique();
+
+                    b.ToTable("analysis_run_inputs", (string)null);
+                });
+
             modelBuilder.Entity("ZabanLab.Domain.Modules.TextAnalysis.TextAnalysisRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1348,6 +1644,50 @@ namespace ZabanLab.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("DeletedByUserId")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("ZabanLab.Domain.Modules.TextAnalysis.AnalysisDocumentResult", b =>
+                {
+                    b.HasOne("ZabanLab.Domain.Modules.TextAnalysis.AnalysisRun", null)
+                        .WithMany()
+                        .HasForeignKey("AnalysisRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ZabanLab.Domain.Modules.TextAnalysis.AnalysisRun", b =>
+                {
+                    b.HasOne("ZabanLab.Domain.Modules.Datasets.Dataset", null)
+                        .WithMany()
+                        .HasForeignKey("DatasetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ZabanLab.Domain.Modules.Datasets.DatasetVersion", null)
+                        .WithMany()
+                        .HasForeignKey("DatasetVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ZabanLab.Domain.Modules.Projects.ResearchProject", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ZabanLab.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("RequestedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("ZabanLab.Domain.Modules.TextAnalysis.AnalysisRunInputDocument", b =>
+                {
+                    b.HasOne("ZabanLab.Domain.Modules.TextAnalysis.AnalysisRun", null)
+                        .WithMany()
+                        .HasForeignKey("AnalysisRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("ZabanLab.Domain.Modules.TextAnalysis.TextAnalysisRecord", b =>

@@ -17,7 +17,8 @@ public sealed class DatasetAccessRulesTests
         DatasetOperation.ViewDraftDocuments,
         DatasetOperation.ViewPublishedDocuments,
         DatasetOperation.ViewDraftAssets,
-        DatasetOperation.ViewPublishedAssets
+        DatasetOperation.ViewPublishedAssets,
+        DatasetOperation.ViewAnalysis
     ];
 
     private static readonly DatasetOperation[] CollaboratorWriteOperations =
@@ -32,7 +33,8 @@ public sealed class DatasetAccessRulesTests
         DatasetOperation.UploadAsset,
         DatasetOperation.RemoveAsset,
         DatasetOperation.RunValidation,
-        DatasetOperation.DiscardVersion
+        DatasetOperation.DiscardVersion,
+        DatasetOperation.CreateAnalysis
     ];
 
     private static readonly DatasetOperation[] OwnerOnlyOperations =
@@ -59,7 +61,8 @@ public sealed class DatasetAccessRulesTests
         DatasetOperation.PublishVersion,
         DatasetOperation.DeprecateDataset,
         DatasetOperation.ArchiveDataset,
-        DatasetOperation.DeleteDataset
+        DatasetOperation.DeleteDataset,
+        DatasetOperation.CreateAnalysis
     ];
 
     private static readonly DatasetOperation[] ViewerOperations =
@@ -69,7 +72,8 @@ public sealed class DatasetAccessRulesTests
         DatasetOperation.ViewPublishedVersion,
         DatasetOperation.ViewPublishedValidation,
         DatasetOperation.ViewPublishedDocuments,
-        DatasetOperation.ViewPublishedAssets
+        DatasetOperation.ViewPublishedAssets,
+        DatasetOperation.ViewAnalysis
     ];
 
     private static readonly DatasetOperation[] AllOperations =

@@ -217,6 +217,7 @@ api.MapDatasetEndpoints();
 api.MapDatasetVersionEndpoints();
 api.MapDatasetDocumentEndpoints();
 api.MapDatasetAssetEndpoints();
+api.MapAnalysisRunEndpoints();
 
 app.MapOpenApi();
 

@@ -248,6 +248,16 @@ internal sealed class InMemoryDatasetDocumentRepository : IDatasetDocumentReposi
             .ThenBy(document => document.Id)
             .ToArray());
 
+    public Task<IReadOnlyList<DatasetDocumentSnapshot>> ListSnapshotsAsync(
+        Guid datasetVersionId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<DatasetDocumentSnapshot>>(Documents
+            .Where(document => document.DatasetVersionId == datasetVersionId)
+            .OrderBy(document => document.CreatedAtUtc)
+            .ThenBy(document => document.Id)
+            .Select(document => new DatasetDocumentSnapshot(document.Id, document.TextHash))
+            .ToArray());
+
     public Task<(IReadOnlyList<DatasetDocument> Items, int TotalCount)> ListAsync(
         Guid datasetVersionId,
         int page,

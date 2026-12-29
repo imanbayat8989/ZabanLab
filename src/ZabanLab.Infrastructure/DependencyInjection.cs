@@ -13,6 +13,7 @@ using Microsoft.IdentityModel.Tokens;
 using ZabanLab.Application.Common.Abstractions;
 using ZabanLab.Application.Modules.Datasets.Contracts;
 using ZabanLab.Application.Modules.Projects;
+using ZabanLab.Application.Modules.TextAnalysis.Contracts;
 using ZabanLab.Domain.Modules.Identity;
 using ZabanLab.Infrastructure.Authentication;
 using ZabanLab.Infrastructure.Identity;
@@ -63,6 +64,15 @@ public static class DependencyInjection
         services.AddScoped<IDatasetAssetRepository, DatasetAssetRepository>();
         services.AddScoped<IDatasetValidationRepository, DatasetValidationRepository>();
         services.AddScoped<IDatasetActivityRepository, DatasetActivityRepository>();
+        services.AddScoped<IAnalysisRunRepository, AnalysisRunRepository>();
+        services.AddScoped<IAnalysisDocumentResultRepository, AnalysisDocumentResultRepository>();
+
+        services.AddOptions<AnalysisWorkerOptions>()
+            .Bind(configuration.GetSection(AnalysisWorkerOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<AnalysisWorkerOptions>, AnalysisWorkerOptionsValidator>();
+        services.AddScoped<AnalysisRunProcessor>();
+        services.AddHostedService<AnalysisRunWorker>();
 
         services.AddHealthChecks()
             .AddCheck<DatabaseHealthCheck>(name: "database", tags: ["ready"]);

@@ -31,6 +31,17 @@ public sealed class DatasetDocumentRepository : IDatasetDocumentRepository
             .ThenBy(document => document.Id)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<DatasetDocumentSnapshot>> ListSnapshotsAsync(
+        Guid datasetVersionId,
+        CancellationToken cancellationToken = default) =>
+        await _dbContext.DatasetDocuments
+            .AsNoTracking()
+            .Where(document => document.DatasetVersionId == datasetVersionId)
+            .OrderBy(document => document.CreatedAtUtc)
+            .ThenBy(document => document.Id)
+            .Select(document => new DatasetDocumentSnapshot(document.Id, document.TextHash))
+            .ToListAsync(cancellationToken);
+
     public async Task<(IReadOnlyList<DatasetDocument> Items, int TotalCount)> ListAsync(
         Guid datasetVersionId,
         int page,

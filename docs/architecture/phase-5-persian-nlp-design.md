@@ -765,7 +765,7 @@ approved). Proposed fields:
 | Field | Type | Notes |
 |---|---|---|
 | `Id` | `uuid` | Primary key |
-| `ProjectId` | `uuid` | FK to `research_projects` (cascade); project must exist and not be deleted |
+| `ProjectId` | `uuid` | FK to `research_projects` (`Restrict` in implementation); project must exist and not be deleted |
 | `DatasetId` | `uuid` | FK to `datasets` (cascade or restrict, see notes) |
 | `DatasetVersionId` | `uuid` | FK to `dataset_versions` (restrict or no cascade); must be `Published` |
 | `DatasetVersionNumber` | `int` | Snapshot of version number for display |
@@ -799,8 +799,9 @@ FK choices for the new table:
   deletion, use `Restrict`; decide before migration.
 - Dataset/version references can use `Restrict` to keep history if an administrator later
   purges datasets. Existing Phase 4 soft delete does not remove dataset rows, so normal
-  behavior is unaffected. `ProjectId` cascade matches project ownership; check with soft
-  delete rules before migration.
+  behavior is unaffected. `ProjectId` uses `Restrict`: project soft delete keeps analysis
+  history, and a physical project delete is blocked while analysis runs exist so audit data
+  is never cascaded away.
 - No FK from per-document results to `dataset_documents`; store snapshot identifiers
   (`DocumentId`, `ExternalId`, `TextHash`) like validation issues do. This keeps results
   valid even if a future hard purge removes documents.
@@ -897,10 +898,13 @@ worker container) or a broker only after measuring the need.
 
 - Creating an analysis run on a Published version: project `Owner`, `Collaborator` and
   `Administrator`, matching dataset write roles for a new project record. The project must
-  not be soft-deleted. Recommended rule: the version must be `Published`, not `Draft` or
-  `Discarded`. Whether an `Archived` project or dataset can be analyzed is an open decision;
-  default allow analysis of a Published version of an `Archived` dataset because it is
-  read-only, but block soft-deleted rows.
+  not be soft-deleted. The version must be `Published`, not `Draft` or
+  `Discarded`. Project status policy (implemented in `DatasetAccessRules.CanCreateAnalysisInProjectStatus`
+  and enforced by `DatasetAuthorization.EnsureProjectAllowsAnalysis`): `Draft`, `Active`,
+  `ChangesRequested` and `Archived` permit creation; `UnderReview` and `Approved` return 409
+  because project writes are frozen during review; a soft-deleted project returns 404.
+  `Archived` is allowed because analysis of a Published version is read-only with respect
+  to dataset content, matching the Phase 5 proposal.
 - Reading run status and results: all roles that can read the Published version (`Owner`,
   `Collaborator`, project `Reviewer`, `Viewer`, `Administrator`). Global `Reviewer` without
   project membership returns 403. Draft/Discarded versions are never valid targets or
@@ -911,6 +915,155 @@ worker container) or a broker only after measuring the need.
   active user; they do not touch project data. Rate limiting applies. Whether global
   `Reviewer` accounts may use them is an open decision; default all authenticated accounts.
 - The public API must never expose the internal service route or the service API key.
+
+### 7.6 Milestone 5.4 implementation record
+
+**Lifecycle.** `AnalysisRun` uses the existing shared `AnalysisStatus` values
+`Pending -> Processing -> Completed | Failed`. Terminal states reject every transition, so a
+completed or failed run cannot return to `Pending` or `Processing`. `AttemptCount` increments
+on every claim or expired-lease reclaim, while `StartedAtUtc` keeps the time of the first
+claim and is cleared only when a cancellation releases the lease back to `Pending`.
+`LeaseGeneration` is a database-backed monotonic fencing token that also increments on every
+claim or reclaim inside the row-locking transaction; it is the authoritative owner token,
+not the configurable `WorkerId`.
+`Completed` stores `OutputSummary`, `SummarySchemaVersion`, `PipelineVersion`,
+`ServiceVersion` and `CompletedAtUtc`; `Failed` stores `ErrorCode`, `ErrorMessage` and
+`FailedAtUtc`. `RequestedByUserId` is nullable with `ON DELETE SET NULL`; `DatasetId`,
+`DatasetVersionId` and `ProjectId` use `ON DELETE RESTRICT` to preserve run history and
+block physical project deletes while runs exist; project soft delete keeps run rows in the
+database for audit and blocks new runs (analysis routes return 404 for deleted projects per
+Section 7.5). No document text is copied into run metadata.
+
+**Persistence.** Migrations `20261226181152_AddAnalysisRuns`,
+`20261226192629_AddAnalysisRunSnapshotsAndMetadata` and
+`20261228195349_AddAnalysisRunLeaseGeneration` add the tables, columns, indexes and foreign
+keys; the second migration also changes the project FK to `Restrict`, adds the input
+snapshot table, and creates the unique result-order index only after a PostgreSQL `DO` block
+stops with an actionable exception when duplicate legacy (`AnalysisRunId`, `DocumentOrder`)
+rows exist. The migration never deletes results. The EF model snapshot check reports no
+pending changes. Legacy Pending or Processing runs without snapshot rows are reconstructed
+from the immutable Published dataset version, verified against the version revision and any
+stored results, and backfilled atomically under the active lease, or fail closed with
+`analysis.legacy_snapshot_unavailable`. Legacy Completed and Failed runs stay queryable and
+are never claimed. `analysis_runs` stores the canonical request configuration in
+`ConfigurationSnapshot` (`jsonb`) and the lower-case SHA-256 of the canonical JSON in
+`ConfigurationHash` (`varchar(64)`). PostgreSQL `jsonb` may reorder keys and add spacing, so
+the stored hash is the hash of the original canonical JSON and is never recomputed from
+the `jsonb` text; the worker strictly validates the snapshot shape and verifies the hash
+before use. Persisted processing metadata columns are `PipelineVersion`, `ServiceVersion`,
+`PythonConfigurationHash`, `TokenizerImplementation`, `TokenizerVersion` and
+`TokenizerAdapterVersion`; they are all-or-none and never change once recorded.
+`analysis_run_inputs` stores the immutable input snapshot at creation: composite key
+(`AnalysisRunId`, `DocumentOrder`), unique (`AnalysisRunId`, `DatasetDocumentId`),
+`DatasetDocumentId`, lower-case `TextHash` and cascade FK to `analysis_runs`.
+`analysis_document_results` has unique indexes on (`AnalysisRunId`, `DatasetDocumentId`)
+and (`AnalysisRunId`, `DocumentOrder`), a cascade FK to `analysis_runs`, and no FK to
+`dataset_documents`; each row stores snapshot `DatasetDocumentId`, `ExternalId`, `TextHash`,
+statistics columns and a safe error code and message. Partial unique index
+`IX_analysis_runs_ActiveVersionConfiguration` on (`DatasetVersionId`, `AnalysisType`,
+`ConfigurationHash`) with filter `"Status" IN ('Pending', 'Processing')` enforces one active
+run per version and configuration at the database level; `AddAsync` maps only this named
+constraint to a 409 conflict.
+
+**Worker and lease.** `AnalysisRunWorker` is an in-process `BackgroundService` controlled by
+the `AnalysisWorker` section: `Enabled`, `PollIntervalMilliseconds` (1000), `LeaseSeconds`
+(180), `ChunkSize` (20) and optional `WorkerId`. The host validates `LeaseSeconds >
+AiService:ProcessingTimeoutSeconds + 5` at startup when the worker is enabled; a single
+AI call (including retries, which share one processing deadline) must finish inside the
+lease or another worker could reclaim a live run. It polls for `Pending` runs or
+`Processing` runs whose `LockedUntilUtc` is null (legacy or corrupt lease) or has expired. `TryClaimNextAsync` uses a short
+transaction, PostgreSQL `clock_timestamp()` and `SELECT ... FOR UPDATE SKIP LOCKED` with
+`ORDER BY CreatedAtUtc, Id`, then sets `Processing`, `LockedBy`, `LockedUntilUtc`,
+`StartedAtUtc`, increments `AttemptCount` and increments `LeaseGeneration`, then returns the
+claimed run with its new fencing token. Every lease-sensitive mutation
+(`BackfillInputSnapshotAsync`, `SaveDocumentResultAsync`, `RecordPipelineMetadataAsync`,
+`CompleteAsync`, `FailAsync`, `ReleaseLeaseAsync`) receives the claimed token and runs in
+one short transaction that first locks the `analysis_runs` row with `FOR UPDATE` under the
+predicate `Status = Processing`, matching `LockedBy`, `LockedUntilUtc > clock_timestamp()`
+and `LeaseGeneration = token`, then mutates the row. A stale or expired worker, including a
+worker that shares the same configured `WorkerId` but holds an old token, gets `null`/`false`
+and cannot overwrite results, metadata, completion, failure or another worker's lease.
+Result upsert, authoritative count recomputation and lease renewal share
+one transaction; row lock order is always `analysis_runs` first. Multiple workers cannot
+claim the same row. The processor reads documents page by page, calls single-document
+`IPersianNlpClient.ProcessAsync`, and validates the full input snapshot (version status,
+`ContentRevision`, document count, identity order and hashes) before processing, before each
+document, and before completion (also revalidated inside the completion transaction). No
+database transaction stays open during an HTTP call. `SaveDocumentResultAsync` rejects a
+result whose `AnalysisRunId` differs from the requested run with
+`AnalysisIntegrityException`. Processing is resumable: valid Completed
+results are verified against the snapshot and skipped without another NLP call, so a
+reclaimed worker processes only missing or Failed documents and a later transient failure
+never downgrades a valid Completed result. On the first successful response all six
+processing metadata fields are recorded durably; later responses and reclaimed attempts
+validate against the persisted metadata. Statistics are validated against the returned
+`normalizedText`, `originalText` and token list (code-point/UTF-8 counts, whitespace, line,
+ZWNJ, digit, per-type, unique and average word-length values) before persistence. A partially persisted metadata state fails safely
+with `analysis.invalid_metadata` instead of skipping validation. Cancellation catches
+`OperationCanceledException`, releases the lease back to `Pending` only while the lease is
+still active (keeping metadata and stored results) and rethrows so graceful shutdown does
+not mark the run failed. No Redis, broker or Python change is involved.
+
+**Failures and recovery.** Stable codes are `analysis.invalid_configuration`,
+`analysis.invalid_metadata`, `analysis.input_changed`, `analysis.legacy_snapshot_unavailable`,
+`analysis.contract_mismatch`,
+`analysis.result_integrity_failed`, `analysis.external_service_failed`,
+`analysis.document_processing_failed` and `analysis.processing_failed`. An invalid or
+tampered stored configuration fails with `analysis.invalid_configuration`. A genuine input
+snapshot mismatch (replacement, reorder, changed hash of any document including
+unprocessed ones, missing/additional document or `ContentRevision` mismatch) fails with
+`analysis.input_changed`. A pipeline/service/configuration/tokenizer mismatch, applied
+normalization difference, response original-text mismatch or invalid or inconsistent
+statistics fails with `analysis.contract_mismatch`. A legacy run whose snapshot cannot be
+reconstructed safely fails with `analysis.legacy_snapshot_unavailable` (never
+`analysis.input_changed`).
+Persisted result rows are authoritative: retries may change a document from `Failed` to
+`Completed` or the reverse, counts are recomputed from rows in the same transaction, and
+`AttemptCount` remains monotonic. Missing, failed or order/hash-mismatched result rows
+prevent completion and map to `analysis.result_integrity_failed` (never a generic failure).
+An `ExternalServiceException` records the current document as `Failed` with
+`analysis.document_processing_failed` and marks the run `Failed` with
+`analysis.external_service_failed` and the safe message `The AI service is unavailable.`;
+earlier completed document results and persisted metadata remain readable. Any other
+unexpected error marks the run `Failed` with `analysis.processing_failed` and `The analysis
+could not be completed.`. Error messages never include document text, stack traces, URLs or
+secrets. A cancelled lease is released back to `Pending`; a crashed worker leaves a
+`Processing` row whose expired lease is reclaimed by the next worker. Result saving is
+idempotent: an existing row for the same (`AnalysisRunId`, `DatasetDocumentId`) is updated
+in place when it matches the input snapshot, and a source hash mismatch raises
+`analysis.input_changed`. Failed runs are terminal; recovery after an AI outage is a new run.
+
+**Result persistence and retrieval.** Per-document rows store only the statistics columns
+(raw/normalized character counts and UTF-8 byte counts, line/sentence/token counts, token
+type counts, unique token/word counts, average word length and ZWNJ/digit counts), status,
+order, snapshot identity and safe error fields. Full normalized text and full token arrays are
+not persisted or returned. `OutputSummary` is an aggregate of the persisted rows with schema
+version `1.0.0`: `InputCount`, `CompletedDocumentCount`, `FailedDocumentCount`, total raw and
+normalized character/byte counts, total lines/sentences/tokens/token-type counts, totals for
+ZWNJ and digits, `PipelineVersion`, `ServiceVersion`, `PythonConfigurationHash` (the
+configuration hash reported by Python) and tokenizer implementation/version/adapter version.
+Unique-word totals across documents and `topWords` are intentionally omitted because summing
+per-document uniques is not exact and top words are not persisted in this milestone. Run and
+result read routes expose only Published versions: non-Published versions return 404 on
+reads and 409 on create (matching Section 8.3), missing runs or runs of another version return
+404, and pagination is validated as page >= 1 and pageSize 1..100. Project authorization
+requires Owner/Collaborator/Admin for create and Owner/Collaborator/Reviewer/Viewer/Admin for
+reads; an authenticated non-member gets 403.
+
+**Authorized deviations and limits.** Routes stay nested under
+`/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/analysis-runs`
+from Section 8.2; no `/api/v1/analyses` alias was added. Only `TextPreprocessing` is accepted
+for version runs (`analysisType` may be omitted and defaults to it; other values return 400).
+The worker calls single-document `ProcessAsync` because Phase 5.3 exposed no batch route and
+Python was out of scope; bounded paging still limits memory. There is no in-worker retry
+loop beyond lease reclaim after a crash; a provider error fails the run and a new run retries.
+The approved design listed transient chunk retries and top words; both were deliberately not
+implemented to avoid changing Python contracts or inventing metrics. No cancel endpoint,
+deleted-analysis audit, export, broker, Redis queue or frontend was added. Local tests use
+in-memory fakes for the worker and `AnalysisPostgresApiFactory` with
+`FakeAnalysisWorkerNlpClient` for API integration; no live Python service is required. The
+worker is disabled in the `Testing` environment configuration so existing API tests remain
+quiet.
 
 ---
 
@@ -1291,8 +1444,11 @@ authorization for analysis runs; direct text endpoints are explicitly stateless 
    network from public ingress. Do not expose FastAPI docs in production.
 10. **Data retention and deletion.** Analysis results contain counts and bounded aggregates,
     not full normalized text or token lists in Phase 5. Soft-deleted projects/datasets keep
-    history per Phase 4 rules. A future purge policy must also delete analysis runs and
-    results. Document this before implementation.
+    history per Phase 4 rules. `analysis_runs.ProjectId` uses `ON DELETE RESTRICT`, so a
+    physical project delete fails while analysis runs exist; delete analysis runs explicitly
+    in a future purge policy before purging a project. A future purge policy must also
+    delete analysis runs, input snapshots, results and metadata (cascade from `analysis_runs`
+    removes snapshots and results). Document this before implementation.
 11. **Reproducibility as integrity.** Configuration snapshot, hashes and input `TextHash`
     checks protect against silent mixed-version results. A manipulated or stale config is a
     400/409, not a silent fallback.

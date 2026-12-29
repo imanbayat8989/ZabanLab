@@ -53,6 +53,7 @@ __pycache__/
 .mypy_cache/
 .coverage
 htmlcov/
+services/ai-service/evaluation/results/
 
 # OS files
 Thumbs.db

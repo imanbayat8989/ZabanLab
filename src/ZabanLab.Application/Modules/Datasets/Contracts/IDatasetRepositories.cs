@@ -85,6 +85,11 @@ public interface IDatasetVersionRepository
 }
 
 /// <summary>
+/// Lightweight immutable identity of one document for analysis input snapshots.
+/// </summary>
+public sealed record DatasetDocumentSnapshot(Guid DocumentId, string TextHash);
+
+/// <summary>
 /// Persistence contract for documents inside a dataset version.
 /// </summary>
 public interface IDatasetDocumentRepository
@@ -95,6 +100,10 @@ public interface IDatasetDocumentRepository
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<DatasetDocument>> ListByVersionAsync(
+        Guid datasetVersionId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<DatasetDocumentSnapshot>> ListSnapshotsAsync(
         Guid datasetVersionId,
         CancellationToken cancellationToken = default);
 
