@@ -11,6 +11,16 @@ public sealed class AiServiceOptions
 
     public int TimeoutSeconds { get; set; } = 30;
 
+    public int ProcessingTimeoutSeconds { get; set; } = 60;
+
+    public int HealthTimeoutSeconds { get; set; } = 5;
+
+    public int ConnectTimeoutSeconds { get; set; } = 5;
+
+    public int MaxRetries { get; set; } = 2;
+
+    public int RetryBaseDelayMilliseconds { get; set; } = 100;
+
     public string ApiKey { get; set; } = string.Empty;
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(BaseUrl);

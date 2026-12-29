@@ -73,7 +73,7 @@ if (swaggerEnabled)
         {
             Title = "ZabanLab API",
             Version = "v1",
-            Description = "Persian NLP research platform API: authentication, user management, research projects, project collaboration, review workflow and audit history."
+            Description = "Persian NLP research platform API: authentication, user management, research projects, project collaboration, review workflow, datasets and corpus management, and audit history."
         });
 
         options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
@@ -204,6 +204,7 @@ var api = app
     .WithTags("ZabanLab");
 
 api.MapHealthEndpoints();
+api.MapTextAnalysisEndpoints();
 api.MapSystemEndpoints();
 api.MapAuthEndpoints();
 api.MapUserEndpoints();
@@ -212,6 +213,11 @@ api.MapProjectMemberEndpoints();
 api.MapProjectReviewEndpoints();
 api.MapProjectActivityEndpoints();
 api.MapProjectAuditEndpoints();
+api.MapDatasetEndpoints();
+api.MapDatasetVersionEndpoints();
+api.MapDatasetDocumentEndpoints();
+api.MapDatasetAssetEndpoints();
+api.MapAnalysisRunEndpoints();
 
 app.MapOpenApi();
 

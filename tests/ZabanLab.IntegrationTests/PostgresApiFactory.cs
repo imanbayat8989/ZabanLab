@@ -16,7 +16,7 @@ namespace ZabanLab.IntegrationTests;
 /// (transactions, unique indexes, compare-and-set rotation) is tested for real.
 /// The database is a dedicated test database, never the development or production one.
 /// </summary>
-public sealed class PostgresApiFactory : WebApplicationFactory<Program>
+public class PostgresApiFactory : WebApplicationFactory<Program>
 {
     private static readonly object InitializationLock = new();
     private static bool _initialized;
@@ -32,12 +32,35 @@ public sealed class PostgresApiFactory : WebApplicationFactory<Program>
     /// </summary>
     public static string ConnectionString { get; } = ResolveConnectionString();
 
+    private static string StorageRootPath { get; } =
+        Path.Combine(Path.GetTempPath(), $"zabanlab-api-storage-{Guid.NewGuid():N}");
+
     static PostgresApiFactory()
     {
         // The API reads its connection string while the host is built. Setting the standard
         // environment variable keeps the real registration, its retry policy and its model,
         // instead of replacing the DbContext with a simplified test registration.
         Environment.SetEnvironmentVariable("ConnectionStrings__Default", ConnectionString);
+        Environment.SetEnvironmentVariable("Storage__LocalRoot", StorageRootPath);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+
+        if (disposing && GetType() == typeof(PostgresApiFactory) && Directory.Exists(StorageRootPath))
+        {
+            try
+            {
+                Directory.Delete(StorageRootPath, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)

@@ -1,0 +1,124 @@
+{
+  "pipelineVersion": "persian_standard-1.0.0",
+  "cases": [
+    {
+      "name": "default_arabic_yeh_kaf_zwnj_digits_whitespace",
+      "text": "  كتاب هاي من ۱۲۳ نفر هستند و مي\u200cروند به خانه.  ",
+      "options": {},
+      "expectedNormalized": "کتاب های من ۱۲۳ نفر هستند و می\u200cروند به خانه.",
+      "expectedAppliedSteps": ["unicode_nfc", "arabic_yeh_kaf_map", "whitespace_collapse"]
+    },
+    {
+      "name": "default_zwnj_preserved",
+      "text": "نمی\u200cدانم و خانه\u200cها",
+      "options": {},
+      "expectedNormalized": "نمی\u200cدانم و خانه\u200cها",
+      "expectedAppliedSteps": ["unicode_nfc", "arabic_yeh_kaf_map", "whitespace_collapse"]
+    },
+    {
+      "name": "default_diacritics_and_tatweel_preserved",
+      "text": "مُحَمَّد كــتاب",
+      "options": {},
+      "expectedNormalized": "مُحَمَّد کــتاب",
+      "expectedAppliedSteps": ["unicode_nfc", "arabic_yeh_kaf_map", "whitespace_collapse"]
+    },
+    {
+      "name": "diacritics_and_tatweel_removed",
+      "text": "مُحَمَّد كــتاب",
+      "options": {"removeDiacritics": true, "removeTatweel": true},
+      "expectedNormalized": "محمد کتاب",
+      "expectedAppliedSteps": ["unicode_nfc", "arabic_yeh_kaf_map", "diacritics_removed", "tatweel_removed", "whitespace_collapse"]
+    },
+    {
+      "name": "digits_latin",
+      "text": "عدد ۱۲۳ و ٤٥٦ و 789",
+      "options": {"digitPolicy": "latin"},
+      "expectedNormalized": "عدد 123 و 456 و 789",
+      "expectedAppliedSteps": ["unicode_nfc", "arabic_yeh_kaf_map", "digits_latin", "whitespace_collapse"]
+    },
+    {
+      "name": "digits_persian",
+      "text": "عدد 123 و ٤٥٦ و 789",
+      "options": {"digitPolicy": "persian"},
+      "expectedNormalized": "عدد ۱۲۳ و ۴۵۶ و ۷۸۹",
+      "expectedAppliedSteps": ["unicode_nfc", "arabic_yeh_kaf_map", "digits_persian", "whitespace_collapse"]
+    },
+    {
+      "name": "digits_arabic",
+      "text": "عدد 123 و ۱۲۳ و ٤٥٦",
+      "options": {"digitPolicy": "arabic"},
+      "expectedNormalized": "عدد ١٢٣ و ١٢٣ و ٤٥٦",
+      "expectedAppliedSteps": ["unicode_nfc", "arabic_yeh_kaf_map", "digits_arabic", "whitespace_collapse"]
+    },
+    {
+      "name": "punctuation_removed",
+      "text": "سلام، دنیا! (تست) 🙂",
+      "options": {"removePunctuation": true},
+      "expectedNormalized": "سلام دنیا تست 🙂",
+      "expectedAppliedSteps": ["unicode_nfc", "arabic_yeh_kaf_map", "punctuation_removed", "whitespace_collapse"]
+    },
+    {
+      "name": "lowercase_english",
+      "text": "Python و Finglish و URL",
+      "options": {"lowercaseEnglish": true},
+      "expectedNormalized": "python و finglish و url",
+      "expectedAppliedSteps": ["unicode_nfc", "arabic_yeh_kaf_map", "english_lowercased", "whitespace_collapse"]
+    },
+    {
+      "name": "default_preserves_urls_emails_emojis_punctuation",
+      "text": "سلام، دنیا!  ایمیل من ali@example.com و سایت https://example.org/a?x=1 است 😊",
+      "options": {},
+      "expectedNormalized": "سلام، دنیا! ایمیل من ali@example.com و سایت https://example.org/a?x=1 است 😊",
+      "expectedAppliedSteps": ["unicode_nfc", "arabic_yeh_kaf_map", "whitespace_collapse"]
+    },
+    {
+      "name": "whitespace_collapse",
+      "text": "خط اول\r\n\r\n  خط  دوم\t\tاست  \n\n",
+      "options": {},
+      "expectedNormalized": "خط اول\n\nخط دوم است",
+      "expectedAppliedSteps": ["unicode_nfc", "arabic_yeh_kaf_map", "whitespace_collapse"]
+    },
+    {
+      "name": "whitespace_preserve",
+      "text": "خط اول\r\n\r\n  خط  دوم\t\tاست  \n\n",
+      "options": {"whitespaceMode": "preserve"},
+      "expectedNormalized": "خط اول\n\n  خط  دوم\t\tاست",
+      "expectedAppliedSteps": ["unicode_nfc", "arabic_yeh_kaf_map", "whitespace_preserve"]
+    },
+    {
+      "name": "empty_input",
+      "text": "",
+      "options": {},
+      "expectedNormalized": "",
+      "expectedAppliedSteps": ["unicode_nfc", "arabic_yeh_kaf_map", "whitespace_collapse"]
+    },
+    {
+      "name": "whitespace_only_input",
+      "text": "   \t\n  ",
+      "options": {},
+      "expectedNormalized": "",
+      "expectedAppliedSteps": ["unicode_nfc", "arabic_yeh_kaf_map", "whitespace_collapse"]
+    },
+    {
+      "name": "stop_words_removed",
+      "text": "من به خانه رفتم و کتاب خواندم.",
+      "options": {"removeStopWords": true},
+      "expectedNormalized": "خانه رفتم کتاب خواندم.",
+      "expectedAppliedSteps": ["unicode_nfc", "arabic_yeh_kaf_map", "whitespace_collapse", "stop_words_removed"]
+    },
+    {
+      "name": "mixed_persian_english_default",
+      "text": "من Python و Finglish می\u200cنویسم.",
+      "options": {},
+      "expectedNormalized": "من Python و Finglish می\u200cنویسم.",
+      "expectedAppliedSteps": ["unicode_nfc", "arabic_yeh_kaf_map", "whitespace_collapse"]
+    },
+    {
+      "name": "nfc_composition",
+      "text": "ا\u0653",
+      "options": {},
+      "expectedNormalized": "آ",
+      "expectedAppliedSteps": ["unicode_nfc", "arabic_yeh_kaf_map", "whitespace_collapse"]
+    }
+  ]
+}

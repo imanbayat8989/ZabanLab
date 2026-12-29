@@ -2,6 +2,7 @@ using System.Reflection;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using ZabanLab.Application.Common.Messaging;
+using ZabanLab.Application.Modules.Datasets.Contracts;
 
 namespace ZabanLab.Application;
 
@@ -15,6 +16,7 @@ public static class DependencyInjection
         var assembly = typeof(DependencyInjection).Assembly;
 
         services.AddScoped<ISender, Sender>();
+        services.AddSingleton(DatasetAssetUploadOptions.Default);
 
         RegisterRequestHandlers(services, assembly);
 

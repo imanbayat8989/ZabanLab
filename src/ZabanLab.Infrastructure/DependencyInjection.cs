@@ -6,11 +6,14 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using ZabanLab.Application.Common.Abstractions;
+using ZabanLab.Application.Modules.Datasets.Contracts;
 using ZabanLab.Application.Modules.Projects;
+using ZabanLab.Application.Modules.TextAnalysis.Contracts;
 using ZabanLab.Domain.Modules.Identity;
 using ZabanLab.Infrastructure.Authentication;
 using ZabanLab.Infrastructure.Identity;
@@ -19,6 +22,7 @@ using ZabanLab.Infrastructure.Persistence;
 using ZabanLab.Infrastructure.Persistence.HealthChecks;
 using ZabanLab.Infrastructure.Persistence.Repositories;
 using ZabanLab.Infrastructure.Services;
+using ZabanLab.Infrastructure.Storage;
 
 namespace ZabanLab.Infrastructure;
 
@@ -36,10 +40,12 @@ public static class DependencyInjection
         services.AddHttpContextAccessor();
 
         AddDatabase(services, configuration, environment);
+        AddDatasetStorage(services, configuration, environment);
         AddIdentity(services);
         AddAuthentication(services, configuration, environment);
         AddCaching(services, configuration);
         AddAiServiceClient(services, configuration);
+        AddPersianNlpClient(services, configuration, environment);
 
         services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
         services.AddSingleton<IDateTimeProvider, SystemDateTimeProvider>();
@@ -52,6 +58,21 @@ public static class DependencyInjection
         services.AddScoped<IProjectReviewRepository, ProjectReviewRepository>();
         services.AddScoped<IProjectActivityRepository, ProjectActivityRepository>();
         services.AddScoped<IProjectWorkflowExecutor, ProjectWorkflowExecutor>();
+        services.AddScoped<IDatasetRepository, DatasetRepository>();
+        services.AddScoped<IDatasetVersionRepository, DatasetVersionRepository>();
+        services.AddScoped<IDatasetDocumentRepository, DatasetDocumentRepository>();
+        services.AddScoped<IDatasetAssetRepository, DatasetAssetRepository>();
+        services.AddScoped<IDatasetValidationRepository, DatasetValidationRepository>();
+        services.AddScoped<IDatasetActivityRepository, DatasetActivityRepository>();
+        services.AddScoped<IAnalysisRunRepository, AnalysisRunRepository>();
+        services.AddScoped<IAnalysisDocumentResultRepository, AnalysisDocumentResultRepository>();
+
+        services.AddOptions<AnalysisWorkerOptions>()
+            .Bind(configuration.GetSection(AnalysisWorkerOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<AnalysisWorkerOptions>, AnalysisWorkerOptionsValidator>();
+        services.AddScoped<AnalysisRunProcessor>();
+        services.AddHostedService<AnalysisRunWorker>();
 
         services.AddHealthChecks()
             .AddCheck<DatabaseHealthCheck>(name: "database", tags: ["ready"]);
@@ -95,6 +116,38 @@ public static class DependencyInjection
                 options.EnableDetailedErrors();
                 options.EnableSensitiveDataLogging(false);
             }
+        });
+    }
+
+    private static void AddDatasetStorage(
+        IServiceCollection services,
+        IConfiguration configuration,
+        IHostEnvironment environment)
+    {
+        services.AddOptions<StorageOptions>()
+            .Bind(configuration.GetSection(StorageOptions.SectionName))
+            .ValidateOnStart();
+
+        services.AddSingleton<IValidateOptions<StorageOptions>>(
+            new StorageOptionsValidator(environment));
+
+        services.AddScoped<LocalFileStorage>();
+        services.AddScoped<IFileStorage>(serviceProvider =>
+            serviceProvider.GetRequiredService<LocalFileStorage>());
+
+        // Replace the Application default with the validated host configuration.
+        services.RemoveAll<DatasetAssetUploadOptions>();
+        services.AddSingleton(serviceProvider =>
+        {
+            var options = serviceProvider.GetRequiredService<IOptions<StorageOptions>>().Value;
+
+            return new DatasetAssetUploadOptions
+            {
+                MaxFileSizeBytes = options.MaxFileSizeBytes,
+                AllowedExtensions = new HashSet<string>(
+                    StorageOptionsValidation.NormalizeAllowedExtensions(options.AllowedExtensions),
+                    StringComparer.OrdinalIgnoreCase)
+            };
         });
     }
 
@@ -236,6 +289,49 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(Math.Max(1, options.TimeoutSeconds));
             client.DefaultRequestHeaders.Add("Accept", "application/json");
         });
+    }
+
+    internal static void AddPersianNlpClient(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        IHostEnvironment environment)
+    {
+        var aiOptions = configuration.GetSection(AiServiceOptions.SectionName).Get<AiServiceOptions>()
+            ?? new AiServiceOptions();
+
+        services.Configure<AiServiceOptions>(configuration.GetSection(AiServiceOptions.SectionName));
+
+        if (string.IsNullOrWhiteSpace(aiOptions.BaseUrl)
+            || !Uri.TryCreate(aiOptions.BaseUrl.Trim(), UriKind.Absolute, out var baseUri)
+            || (baseUri.Scheme != Uri.UriSchemeHttp && baseUri.Scheme != Uri.UriSchemeHttps))
+        {
+            throw new InvalidOperationException(
+                "AiService:BaseUrl must be an absolute http or https URL.");
+        }
+
+        if (string.IsNullOrWhiteSpace(aiOptions.ApiKey)
+            && !environment.IsDevelopment()
+            && !environment.IsEnvironment("Testing"))
+        {
+            throw new InvalidOperationException(
+                $"AiService:ApiKey is missing. Set the environment variable AiService__ApiKey " +
+                $"before starting in {environment.EnvironmentName}.");
+        }
+
+        services.AddHttpClient<IPersianNlpClient, PersianNlpClient>((serviceProvider, client) =>
+        {
+            var options = serviceProvider.GetRequiredService<IOptions<AiServiceOptions>>().Value;
+            var baseUrl = options.BaseUrl.Trim().TrimEnd('/') + "/";
+
+            client.BaseAddress = new Uri(baseUrl);
+            // Processing and health deadlines are enforced per operation with linked CTS.
+            client.Timeout = Timeout.InfiniteTimeSpan;
+            client.DefaultRequestHeaders.Add("Accept", "application/json");
+        }).ConfigurePrimaryHttpMessageHandler(() =>
+            new SocketsHttpHandler
+            {
+                ConnectTimeout = TimeSpan.FromSeconds(Math.Max(1, aiOptions.ConnectTimeoutSeconds))
+            });
     }
 }
 

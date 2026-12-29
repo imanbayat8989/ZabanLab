@@ -29,6 +29,9 @@ coverage*.xml
 coverage*.json
 *.trx
 
+# Local file storage root
+App_Data/
+
 # Logs and temporary files
 logs/
 *.log
@@ -40,6 +43,17 @@ logs/
 node_modules/
 dist/
 build/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+services/ai-service/evaluation/results/
 
 # OS files
 Thumbs.db

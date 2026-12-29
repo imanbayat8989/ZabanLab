@@ -5,6 +5,7 @@ using ZabanLab.Application.Common.Abstractions;
 using ZabanLab.Domain.Common;
 using ZabanLab.Domain.Modules.AiModels;
 using ZabanLab.Domain.Modules.ApiKeys;
+using ZabanLab.Domain.Modules.Datasets;
 using ZabanLab.Domain.Modules.Evaluation;
 using ZabanLab.Domain.Modules.Identity;
 using ZabanLab.Domain.Modules.Projects;
@@ -49,6 +50,26 @@ public sealed class ZabanLabDbContext : IdentityDbContext<ApplicationUser, Appli
     public DbSet<ProjectReview> ProjectReviews => Set<ProjectReview>();
 
     public DbSet<ProjectActivity> ProjectActivities => Set<ProjectActivity>();
+
+    public DbSet<Dataset> Datasets => Set<Dataset>();
+
+    public DbSet<DatasetVersion> DatasetVersions => Set<DatasetVersion>();
+
+    public DbSet<DatasetDocument> DatasetDocuments => Set<DatasetDocument>();
+
+    public DbSet<DatasetAsset> DatasetAssets => Set<DatasetAsset>();
+
+    public DbSet<DatasetValidationRun> DatasetValidationRuns => Set<DatasetValidationRun>();
+
+    public DbSet<DatasetValidationIssue> DatasetValidationIssues => Set<DatasetValidationIssue>();
+
+    public DbSet<DatasetActivity> DatasetActivities => Set<DatasetActivity>();
+
+    public DbSet<AnalysisRun> AnalysisRuns => Set<AnalysisRun>();
+
+    public DbSet<AnalysisDocumentResult> AnalysisDocumentResults => Set<AnalysisDocumentResult>();
+
+    public DbSet<AnalysisRunInputDocument> AnalysisRunInputs => Set<AnalysisRunInputDocument>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

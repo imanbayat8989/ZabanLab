@@ -97,6 +97,83 @@ can reuse it. `DeletedByUserId` is `SET NULL` if the user is later removed.
 `project_activities` has `Id`, `ProjectId` (cascade), `ActorUserId` (`SET NULL`), `Type`
 (string), `Summary` (`varchar(500)`) and `CreatedAtUtc`. Entries are immutable.
 
+### Phase 4 dataset tables
+
+Phase 4 migration `AddDatasets` adds `datasets`, `dataset_versions`, `dataset_documents`,
+`dataset_assets`, `dataset_validation_runs`, `dataset_validation_issues` and
+`dataset_activities`. Details and indexes are in
+`docs/architecture/phase-4-dataset-management-design.md` Section 11.
+
+One FK differs from the design: `dataset_validation_runs.RunByUserId` points to `users` with
+`ON DELETE RESTRICT`, not `SET NULL`. The Domain property is a non-nullable `Guid`, so the
+EF configuration keeps the audit row and blocks physical user deletion. User deactivation
+still works. The design document lists `SET NULL`. Moving to `SET NULL` needs an approved
+migration and nullable Domain and application handling. No Phase 4 closeout change was made
+to the schema.
+
+### Phase 5 analysis tables
+
+Migration `AddAnalysisRuns` adds `analysis_runs` and `analysis_document_results`.
+`AddAnalysisRunSnapshotsAndMetadata` adds persisted processing metadata columns, the
+`analysis_run_inputs` input snapshot table, the unique result-order index and changes the
+project FK to `Restrict`. `AddAnalysisRunLeaseGeneration` adds the `LeaseGeneration`
+(`bigint`, default `0`) fencing column. None of these migrations has a destructive data
+operation.
+
+The unique index on `analysis_document_results` (`AnalysisRunId`, `DocumentOrder`) is
+created by `AddAnalysisRunSnapshotsAndMetadata` only after a PostgreSQL `DO` block checks
+for duplicate legacy rows. If duplicates exist, the migration stops with an actionable
+exception before any destructive statement; it never deletes results. Operators must inspect
+and resolve the duplicates manually, then rerun the migration. The migration does not
+backfill `analysis_run_inputs` for legacy runs; the worker reconstructs a deterministic
+snapshot from the immutable Published dataset version for a legacy Pending or Processing
+run, validates it against the version revision and any existing result rows, persists it
+atomically under the active lease, and otherwise fails closed with
+`analysis.legacy_snapshot_unavailable`. Legacy Completed and Failed runs remain queryable
+without input snapshot rows.
+
+`analysis_runs` stores one asynchronous analysis request: project, dataset, version and
+content revision snapshots; `AnalysisType` (string enum value), `Status` (`Pending`,
+`Processing`, `Completed` or `Failed`); `ConfigurationSnapshot` (`jsonb`) and
+`ConfigurationHash` (lower-case SHA-256 of the canonical request JSON, `varchar(64)`);
+`PipelineVersion` and `ServiceVersion`; `PythonConfigurationHash`,
+`TokenizerImplementation`, `TokenizerVersion` and `TokenizerAdapterVersion` (set together
+from the first successful Python response, `varchar(128)` / `varchar(100)`); counts
+(`InputCount`, `ProcessedCount`, `FailedCount`, `AttemptCount`); `OutputSummary` (`jsonb`)
+and `SummarySchemaVersion`; safe failure fields (`ErrorCode`, `ErrorMessage`); lease fields
+(`LockedBy`, `LockedUntilUtc`, `LeaseGeneration`); lifecycle timestamps (`StartedAtUtc`, `CompletedAtUtc`,
+`FailedAtUtc`); and nullable `RequestedByUserId`. Foreign keys: project `Restrict`, dataset
+`Restrict`, dataset version `Restrict`, requesting user `SetNull`. Project soft delete keeps
+runs; a physical project delete is blocked while analysis runs exist. Indexes:
+`IX_analysis_runs_ActiveVersionConfiguration` (unique partial index on
+(`DatasetVersionId`, `AnalysisType`, `ConfigurationHash`) filtered to `Pending`/`Processing`
+rows), `IX_analysis_runs_DatasetVersionId_CreatedAtUtc`,
+`IX_analysis_runs_Status_LockedUntilUtc_CreatedAtUtc` for the worker claim queue, and
+indexes on `DatasetId`, `ProjectId` and `RequestedByUserId`.
+
+`analysis_run_inputs` stores the immutable input snapshot created with each run: composite
+primary key (`AnalysisRunId`, `DocumentOrder`), unique
+`IX_analysis_run_inputs_AnalysisRunId_DatasetDocumentId` (`AnalysisRunId`,
+`DatasetDocumentId`), `TextHash` (`varchar(64)`) and cascade FK to `analysis_runs`. The
+worker validates the current version `ContentRevision` and ordered document IDs/hashes
+against this table before processing and before completion.
+
+`analysis_document_results` stores one row per analyzed document per run: snapshot
+`DatasetDocumentId`, `ExternalId` and `TextHash`; `DocumentOrder`; `Status` (`Completed` or
+`Failed`); safe `ErrorCode`/`ErrorMessage`; and integer statistics columns (raw/normalized
+character counts, UTF-8 byte counts, line, sentence, token, token-type, unique token/word,
+ZWNJ and digit counts) plus nullable `AverageWordLength`. Full document text and token
+arrays are not stored. A cascade FK points to `analysis_runs`; there is no FK to
+`dataset_documents`, so results stay valid if a document is purged later. Unique indexes
+`IX_analysis_document_results_AnalysisRunId_DatasetDocumentId` and
+`IX_analysis_document_results_AnalysisRunId_DocumentOrder` make worker retries idempotent
+and enforce deterministic paged result ordering.
+
+PostgreSQL `jsonb` normalizes key order and spacing when it returns a stored document, so
+`ConfigurationSnapshot` may read back with different formatting than the canonical JSON
+that produced `ConfigurationHash`. The hash column is authoritative and must not be
+recomputed from the `jsonb` text.
+
 ## Connection string
 
 Resolution order (standard .NET configuration):
@@ -131,6 +208,10 @@ src/ZabanLab.Infrastructure/Persistence/Migrations/
 | `InitialCreate` | Identity tables, projects, analysis, models, API keys, evaluation |
 | `AddAuthenticationAndProjectDetails` | `refresh_tokens`, `users.IsActive`, `projects.Objectives`, `projects.Methodology` |
 | `AddProjectCollaboration` | `project_members`, `project_reviews`, `project_activities`; project `ReviewRound`, soft-delete columns; partial unique index; owner membership backfill |
+| `AddDatasets` | Phase 4 dataset, version, document, asset, validation and activity tables |
+| `AddAnalysisRuns` | Phase 5 `analysis_runs`, `analysis_document_results`, their indexes and foreign keys |
+| `AddAnalysisRunSnapshotsAndMetadata` | Phase 5.4 correctness: `analysis_run_inputs`, processing metadata columns, duplicate-prechecked unique result order index, project FK `Restrict` |
+| `AddAnalysisRunLeaseGeneration` | Phase 5.4 remediation: monotonic `LeaseGeneration` fencing column for analysis run leases |
 
 The `AddProjectCollaboration` migration also inserts one `Owner` row in `project_members` for
 each existing `research_projects` row. Existing projects keep their status and get

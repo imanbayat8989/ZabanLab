@@ -100,6 +100,232 @@ defined by the DTO.
 `/api/v1/health` is a liveness probe: it does not touch PostgreSQL. `/api/v1/health/ready`
 runs the `database` check with a 3 second timeout.
 
+## Phase 4 dataset and corpus endpoints
+
+Phase 4 adds dataset, version, document, asset, validation, activity and admin audit routes.
+All require a bearer token and apply the project membership rules from the approved design.
+
+| Method | Path | Auth / state | Response |
+|--------|------|--------------|----------|
+| POST | `/api/v1/projects/{projectId}/datasets` | Admin, Owner, Collaborator; project writable | `DatasetDto` (201) |
+| GET | `/api/v1/projects/{projectId}/datasets` | Admin or project member; `includeDeleted` Admin only | `PagedResult<DatasetDto>` |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}` | Admin or project member; `includeDeleted` Admin only | `DatasetDto` |
+| PUT | `/api/v1/projects/{projectId}/datasets/{datasetId}` | Admin, Owner, Collaborator; Draft/Active dataset; project writable | `DatasetDto` |
+| DELETE | `/api/v1/projects/{projectId}/datasets/{datasetId}` | Admin, Owner; project writable; soft delete | 204 |
+| POST | `/api/v1/projects/{projectId}/datasets/{datasetId}/deprecate` | Admin, Owner; Active dataset; no Draft; project writable | `DatasetDto` |
+| POST | `/api/v1/projects/{projectId}/datasets/{datasetId}/archive` | Admin, Owner; project writable | `DatasetDto` |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions` | Admin or project member; Viewer sees Published only | `PagedResult<DatasetVersionDto>` |
+| POST | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions` | Admin, Owner, Collaborator; Draft/Active dataset; no Draft | `DatasetVersionDto` (201) |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}` | Admin or project member; Viewer Published only | `DatasetVersionDto` |
+| PUT | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}` | Admin, Owner, Collaborator; Draft version | `DatasetVersionDto` |
+| POST | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/discard` | Admin, Owner, Collaborator; Draft version | `DatasetVersionDto` |
+| POST | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/validate` | Admin, Owner, Collaborator; Draft version | `DatasetValidationRunDto` (201) |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/validation-runs` | Admin or project member; Viewer Published only | `PagedResult<DatasetValidationRunSummaryDto>` |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/validation-runs/{runId}` | Admin or project member; Viewer Published only | `DatasetValidationRunDto` |
+| POST | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/publish` | Admin, Owner; Draft version; latest Passed run at current revision | `DatasetVersionDto` |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/documents` | Admin or project member; Viewer Published only | `PagedResult<DatasetDocumentSummaryDto>` |
+| POST | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/documents` | Admin, Owner, Collaborator; Draft version; 1..500 JSON documents | `DatasetDocumentBatchResultDto` (201) |
+| PUT | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/documents/{documentId}` | Admin, Owner, Collaborator; Draft version; project writable | `DatasetDocumentDto` |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/documents/{documentId}` | Admin or project member; Viewer Published only | `DatasetDocumentDto` |
+| DELETE | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/documents/{documentId}` | Admin, Owner, Collaborator; Draft version | 204 |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/assets` | Admin or project member; Viewer Published only | `PagedResult<DatasetAssetDto>` |
+| POST | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/assets` | Admin, Owner, Collaborator; Draft version; multipart one file | `DatasetAssetDto` (201) |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/assets/{assetId}` | Admin or project member; Viewer Published only | `DatasetAssetDto` |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/assets/{assetId}/download` | Admin or project member; Viewer Published only | file stream |
+| DELETE | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/assets/{assetId}` | Admin, Owner, Collaborator; Draft version | 204 |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/assets/{assetId}` | Same as versioned asset metadata route | `DatasetAssetDto` |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/assets/{assetId}/download` | Same as versioned download route | file stream |
+| DELETE | `/api/v1/projects/{projectId}/datasets/{datasetId}/assets/{assetId}` | Same as versioned asset deletion route | 204 |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/activity` | Admin or project member; `includeDeleted` Admin only | `PagedResult<DatasetActivityDto>` |
+| GET | `/api/v1/datasets/deleted` | Administrator only | `PagedResult<DeletedDatasetDto>` |
+
+Short asset routes have no version segment. The server resolves the owning version of the asset
+inside the dataset. All authorization, visibility, state and response rules stay the same as
+the versioned routes. If the asset does not exist in the dataset, the request still goes
+through the existing handler, so an unauthorized caller gets 403 before any 404.
+
+Asset upload accepts only `multipart/form-data` with fields `assetType` and one `file` part.
+A request with another content type returns 415. A malformed or too-large form returns 413.
+The response never contains a storage key or a physical path.
+
+Dataset document update (`PUT .../documents/{documentId}`) rules:
+
+- Allowed only on a Draft version in a writable project (`Draft`, `Active`, `ChangesRequested`).
+- Allowed roles: Owner, Collaborator and Administrator. Project Reviewer, Viewer and global non-members are rejected with 403.
+- Request body: `{ "externalId": string | null, "title": string | null, "text": string }`. The request replaces all three editable fields. Optional values are trimmed or stored as null. Text is preserved exactly as supplied.
+- The handler recalculates `CharacterCount` and the lowercase SHA-256 `TextHash` from the new UTF-8 text, validates the text and optional fields again, checks `ExternalId` uniqueness in the version, writes `DocumentUpdated` activity and increments `ContentRevision` exactly once.
+- The increment happens even when the submitted values equal the stored values. The update and increment run in the same project-locked transaction, so concurrent edits serialize safely and publish sees the new revision.
+- Published and Discarded versions are immutable. A PUT on them returns 409. Document PUT never changes `DatasetVersionId` or moves a document between versions.
+- Response is the updated `DatasetDocumentDto`, including recalculated `characterCount` and `textHash`. No storage key or internal path appears in any JSON.
+
+## Phase 5 analysis-run endpoints
+
+Phase 5 adds asynchronous analysis lifecycle routes for Published dataset versions. All
+routes require a bearer token, use the existing JSON error contract and are documented under
+the `Analysis Runs` OpenAPI tag.
+
+| Method | Path | Auth / state | Response |
+|---|---|---|---|
+| POST | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/analysis-runs` | Admin, Owner, Collaborator; version `Published` and not empty | `AnalysisRunDto` (202) with `Location` |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/analysis-runs` | Admin or project member; Published only | `PagedResult<AnalysisRunSummaryDto>` |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/analysis-runs/{runId}` | Admin or project member; Published only | `AnalysisRunDto` |
+| GET | `/api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/analysis-runs/{runId}/results` | Admin or project member; Published only | `PagedResult<AnalysisDocumentResultDto>` |
+
+Rules:
+
+- Only `TextPreprocessing` is accepted for `analysisType` (omitted defaults to it; other values return 400 `validation.failed`). `options` uses the same `PersianNlpOptions` validation as the Phase 5 text endpoints; omitted options use the document defaults (`digitPolicy=preserve`, `whitespaceMode=collapse`, all optional removals off).
+- Draft, Discarded or empty versions return 409 on create; missing project/dataset/version returns 404. Reads of non-Published versions and missing runs (or a run from another version) return 404.
+- Project status policy on create: `Draft`, `Active`, `ChangesRequested` and `Archived` permit analysis of a Published version; `UnderReview` and `Approved` return 409; a soft-deleted project returns 404. Archived projects remain readable for Published analysis because the operation is read-only for dataset content.
+- A second active (`Pending` or `Processing`) run for the same version and configuration hash returns 409 `resource.conflict`; a different configuration or a new run after `Completed`/`Failed` is allowed. Only the named active-run unique constraint maps to this conflict.
+- `page` defaults to 1 (minimum 1) and `pageSize` defaults to 20 (1 to 100) on both list routes; invalid values return 400. Runs are listed newest first; results are ordered by `documentOrder`.
+- `POST` stores the run as `Pending` and returns immediately; the in-process worker claims it with a PostgreSQL lease and processes it asynchronously. Clients poll the run route or list route for status.
+- Lifecycle fields: `Pending` has no `startedAtUtc`/`completedAtUtc`/`failedAtUtc`; `Processing` has `startedAtUtc`; `Completed` adds `completedAtUtc`, `pipelineVersion`, `serviceVersion`, `summarySchemaVersion` and `outputSummary`; `Failed` adds `failedAtUtc`, `errorCode` and a safe `errorMessage`. Terminal states are immutable.
+- Per-document results contain metrics, snapshot identity (`documentId`, `externalId`, `textHash`), `documentOrder`, `status` and safe error fields. Full document text and token arrays are never returned or stored in analysis tables; source documents are never modified.
+- Error codes are stable values `analysis.external_service_failed`, `analysis.contract_mismatch`, `analysis.input_changed`, `analysis.legacy_snapshot_unavailable`, `analysis.invalid_configuration`, `analysis.invalid_metadata`, `analysis.result_integrity_failed`, `analysis.document_processing_failed` and `analysis.processing_failed`; messages omit stack traces, secrets, URLs and document text. `analysis.input_changed` is used for genuine input snapshot mismatches; `analysis.legacy_snapshot_unavailable` when a legacy run without snapshot rows cannot be reconstructed safely; `analysis.invalid_metadata` for partial or inconsistent persisted pipeline metadata; `analysis.result_integrity_failed` when stored result rows cannot satisfy completion.
+
+Create request example:
+
+```json
+{
+  "analysisType": "TextPreprocessing",
+  "options": {
+    "digitPolicy": "preserve",
+    "removeDiacritics": false,
+    "whitespaceMode": "collapse"
+  }
+}
+```
+
+Create response (`202 Accepted`, `Location: /api/v1/projects/{projectId}/datasets/{datasetId}/versions/{versionNumber}/analysis-runs/{runId}`):
+
+```json
+{
+  "id": "8a1c...",
+  "projectId": "1111...",
+  "datasetId": "2222...",
+  "datasetVersionId": "3333...",
+  "datasetVersionNumber": 1,
+  "contentRevision": 1,
+  "analysisType": "TextPreprocessing",
+  "pipelineVersion": null,
+  "serviceVersion": null,
+  "configurationHash": "64 lowercase hex characters",
+  "status": "Pending",
+  "inputCount": 3,
+  "processedCount": 0,
+  "failedCount": 0,
+  "summarySchemaVersion": null,
+  "outputSummary": null,
+  "errorCode": null,
+  "errorMessage": null,
+  "requestedByUserId": "4444...",
+  "createdAtUtc": "2026-12-26T10:00:00Z",
+  "startedAtUtc": null,
+  "completedAtUtc": null,
+  "failedAtUtc": null
+}
+```
+
+Get status after completion:
+
+```json
+{
+  "id": "8a1c...",
+  "status": "Completed",
+  "pipelineVersion": "persian_standard-1.0.0",
+  "serviceVersion": "0.1.0",
+  "configurationHash": "64 lowercase hex characters",
+  "inputCount": 3,
+  "processedCount": 3,
+  "failedCount": 0,
+  "summarySchemaVersion": "1.0.0",
+  "outputSummary": {
+    "schemaVersion": "1.0.0",
+    "inputCount": 3,
+    "completedDocumentCount": 3,
+    "failedDocumentCount": 0,
+    "totalRawCharacters": 72,
+    "totalRawCharactersWithoutWhitespace": 60,
+    "totalRawUtf8Bytes": 120,
+    "totalNormalizedCharacters": 72,
+    "totalNormalizedCharactersWithoutWhitespace": 60,
+    "totalNormalizedUtf8Bytes": 120,
+    "totalLines": 3,
+    "totalSentences": 3,
+    "totalTokens": 12,
+    "totalWordTokens": 12,
+    "totalPunctuationTokens": 0,
+    "totalNumberTokens": 0,
+    "totalUrlTokens": 0,
+    "totalEmailTokens": 0,
+    "totalMentionTokens": 0,
+    "totalHashtagTokens": 0,
+    "totalEmojiTokens": 0,
+    "totalSymbolTokens": 0,
+    "totalZwnj": 0,
+    "totalDigits": 0,
+    "pipelineVersion": "persian_standard-1.0.0",
+    "serviceVersion": "0.1.0",
+    "pythonConfigurationHash": "...",
+    "tokenizerImplementation": "hazm",
+    "tokenizerVersion": "0.12.1",
+    "tokenizerAdapterVersion": "1"
+  },
+  "errorCode": null,
+  "errorMessage": null,
+  "startedAtUtc": "2026-12-26T10:00:02Z",
+  "completedAtUtc": "2026-12-26T10:00:05Z",
+  "failedAtUtc": null
+}
+```
+
+Results response (`GET .../analysis-runs/{runId}/results?page=1&pageSize=20`):
+
+```json
+{
+  "items": [
+    {
+      "documentId": "d1...",
+      "externalId": "doc-1",
+      "textHash": "64 lowercase hex characters",
+      "documentOrder": 1,
+      "status": "Completed",
+      "rawCharacterCount": 24,
+      "rawCharacterCountWithoutWhitespace": 20,
+      "rawUtf8ByteCount": 40,
+      "normalizedCharacterCount": 24,
+      "normalizedCharacterCountWithoutWhitespace": 20,
+      "normalizedUtf8ByteCount": 40,
+      "lineCount": 1,
+      "sentenceCount": 1,
+      "tokenCount": 4,
+      "wordTokenCount": 4,
+      "uniqueTokenCount": 4,
+      "uniqueWordCount": 4,
+      "averageWordLength": 3.5,
+      "punctuationTokenCount": 0,
+      "numberTokenCount": 0,
+      "urlTokenCount": 0,
+      "emailTokenCount": 0,
+      "mentionTokenCount": 0,
+      "hashtagTokenCount": 0,
+      "emojiTokenCount": 0,
+      "symbolTokenCount": 0,
+      "zwnjCount": 0,
+      "digitCount": 0,
+      "errorCode": null,
+      "errorMessage": null
+    }
+  ],
+  "page": 1,
+  "pageSize": 20,
+  "totalCount": 3,
+  "totalPages": 1
+}
+```
+
+When the AI service is unavailable, a document result has `status: "Failed"`, `errorCode: "analysis.document_processing_failed"` and `errorMessage: "The document could not be analyzed."`; the run has `status: "Failed"`, `errorCode: "analysis.external_service_failed"` and `errorMessage: "The AI service is unavailable."`. No partial `outputSummary` is produced for a failed run.
+
 ## Authentication examples
 
 ```powershell
